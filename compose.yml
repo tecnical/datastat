@@ -18,3 +18,14 @@ services:
     working_dir: /app
     volumes:
       - .:/app
+
+  pandas:
+    build:
+      context: .
+      dockerfile_inline: |
+        FROM python:3-slim
+        RUN pip install --no-cache-dir pandas
+    image: datastat:pandas
+    working_dir: /app
+    volumes:
+      - .:/app
