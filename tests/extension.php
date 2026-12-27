@@ -1,0 +1,105 @@
+<?php
+
+declare(strict_types=1);
+
+use DataStat\Dataset;
+
+$failures = 0;
+
+function check(bool $ok, string $what): void
+{
+    global $failures;
+    if (!$ok) {
+        $failures++;
+        echo "FALHOU: $what\n";
+    }
+}
+
+function csv(string $content): string
+{
+    $path = tempnam(sys_get_temp_dir(), 'ds');
+    file_put_contents($path, $content);
+    register_shutdown_function(static fn () => @unlink($path));
+
+    return $path;
+}
+
+function throws(callable $fn, string $what, string $contains = ''): void
+{
+    try {
+        $fn();
+        check(false, "$what: não lançou");
+    } catch (DataStat\Exception $e) {
+        check($contains === '' || str_contains($e->getMessage(), $contains), "$what: {$e->getMessage()}");
+    } catch (Throwable $e) {
+        check(false, "$what: lançou " . get_class($e) . ': ' . $e->getMessage());
+    }
+}
+
+function close(mixed $actual, float $expected): bool
+{
+    return is_float($actual) && abs($actual - $expected) <= 1e-12 * max(1.0, abs($expected));
+}
+
+$basic = csv("v,o\n1,a\n2,a\n3,a\n4,a\n,a\n");
+$ds = Dataset::fromCsv($basic);
+check($ds->rowCount() === 5, 'rowCount');
+check($ds->columns() === ['v', 'o'], 'columns');
+
+$d = $ds->describe('v');
+check(array_keys($d) === ['count', 'missing', 'mean', 'std', 'min', 'q1', 'median', 'q3', 'max'], 'chaves de describe');
+check($d['count'] === 4 && $d['missing'] === 1, 'count e missing');
+check(close($d['mean'], 2.5) && close($d['std'], 1.2909944487358056), 'mean e std');
+check(close($d['q1'], 1.75) && close($d['median'], 2.5) && close($d['q3'], 3.25), 'quartis');
+check(close($d['min'], 1.0) && close($d['max'], 4.0), 'min e max');
+
+$g = Dataset::fromCsv(csv("k,v\nb,2\na,1\nb,4\n,9\nc,\n"))->groupBy('k', 'v');
+check(array_keys($g) === ['a', 'b', 'c'], 'grupos em ordem');
+check($g['b'] === ['count' => 2, 'sum' => 6.0, 'mean' => 3.0, 'min' => 2.0, 'max' => 4.0], 'grupo b');
+check($g['c'] === ['count' => 0, 'sum' => 0.0, 'mean' => null, 'min' => null, 'max' => null], 'grupo vazio');
+
+$n = Dataset::fromCsv(csv("k,v\n10,1\n2,5\n"))->groupBy('k', 'v');
+check(array_keys($n) === [2, 10] && $n[2]['sum'] === 5.0, 'chave numérica acessível como array PHP');
+$z = Dataset::fromCsv(csv("k,v\n007,1\n"))->groupBy('k', 'v');
+check(isset($z['007']), 'zero à esquerda preservado');
+
+$line = Dataset::fromCsv(csv("x;y\n1;3\n2;5\n3;7\n"), ['delimiter' => ';', 'decimal' => ',', 'maxRows' => 10]);
+check(close($line->correlation('x', 'y'), 1.0), 'correlação');
+check($line->linearRegression('x', 'y') === ['slope' => 2.0, 'intercept' => 1.0, 'r2' => 1.0], 'regressão');
+
+$raw = Dataset::fromCsv(csv("\"a\t1\n"), ['delimiter' => "\t", 'header' => false, 'quoting' => false]);
+check($raw->columns() === ['0', '1'], 'sem cabeçalho e sem aspas');
+
+throws(fn () => $ds->describe('nao'), 'coluna inexistente', 'nao');
+throws(fn () => $ds->describe('o'), 'coluna de texto', 'linha 2');
+throws(fn () => Dataset::fromCsv($basic, ['foo' => 1]), 'opção desconhecida', 'foo');
+throws(fn () => Dataset::fromCsv($basic, ['maxRows' => 0]), 'maxRows zero', 'maxRows');
+throws(fn () => Dataset::fromCsv($basic, ['maxRows' => 2]), 'maxRows excedido', 'maxRows');
+throws(fn () => Dataset::fromCsv($basic, ['delimiter' => ';;']), 'delimitador longo', 'delimiter');
+throws(fn () => Dataset::fromCsv($basic, ['decimal' => ';']), 'decimal inválido', 'decimal');
+throws(fn () => Dataset::fromCsv($basic, ['delimiter' => ',', 'decimal' => ',']), 'iguais', 'decimal');
+throws(fn () => Dataset::fromCsv($basic, ['header' => 'sim']), 'header não booleano', 'header');
+throws(fn () => Dataset::fromCsv('php://stdin'), 'stream wrapper');
+throws(fn () => Dataset::fromCsv(sys_get_temp_dir()), 'diretório');
+throws(fn () => Dataset::fromCsv('/nao/existe.csv'), 'arquivo inexistente');
+check(!(new ReflectionClass(Dataset::class))->isInstantiable() || (static function () {
+    try {
+        new Dataset();
+        return false;
+    } catch (Throwable) {
+        return true;
+    }
+})(), 'sem construtor público');
+check((new ReflectionClass(Dataset::class))->isFinal(), 'classe final');
+
+$code = 'try { DataStat\Dataset::fromCsv($argv[1]); echo "leu"; } catch (DataStat\Exception $e) { echo "recusou"; }';
+$out = shell_exec(sprintf(
+    '%s -d open_basedir=/tmp -r %s -- %s',
+    escapeshellarg(PHP_BINARY),
+    escapeshellarg($code),
+    escapeshellarg($basic)
+));
+check($out === 'recusou', "open_basedir: $out");
+
+echo $failures === 0 ? "OK\n" : "$failures falha(s)\n";
+exit($failures === 0 ? 0 : 1);
