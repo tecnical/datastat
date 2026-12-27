@@ -28,19 +28,31 @@ $respostas->survey()->polychoricMatrix(['q1', 'q2', 'q3']);
 
 datastat é uma extensão nativa do PHP (`.so` no Linux e macOS, `.dll` no Windows). O PHP a carrega ao iniciar, como `mbstring` ou `gd`. O Rust lê o CSV, guarda as colunas na própria memória e faz as contas; só os resultados viram valores PHP. Não há servidor, Python nem autoload do Composer.
 
-## Métodos
+## Funções
 
-| Método | O que calcula |
+Agrupadas por classe, em ordem alfabética. A [página da API](docs/pt-BR/api.md) diz como cada uma trata células vazias e casos degenerados.
+
+### Gerais: `DataStat\Dataset`
+
+| Função | O que faz |
 |---|---|
-| `describe` | Contagem, ausentes, média, desvio padrão amostral, mínimo, quartis (interpolação linear) e máximo de uma coluna |
-| `groupBy` | Contagem, soma, média, mínimo e máximo de uma coluna para cada valor de outra |
-| `correlation`, `correlationMatrix` | Correlação linear de Pearson, de -1 a 1, com as linhas em que os dois valores existem |
-| `linearRegression` | Reta de mínimos quadrados simples `y = inclinação * x + intercepto`, com R² |
-| `survey()->frequencies` | Quantas vezes cada resposta aparece |
-| `survey()->cronbachAlpha` | Consistência interna de uma escala: quanto os itens variam juntos (alpha bruto) |
-| `survey()->polychoricMatrix` | Correlação entre itens ordinais, como respostas Likert, supondo que cada um recorta em categorias um traço de distribuição normal; estimada por máxima verossimilhança |
+| `columns()` | Nomes das colunas carregadas |
+| `correlation($x, $y)` | Correlação linear de Pearson, de -1 a 1, com as linhas em que os dois valores existem |
+| `correlationMatrix($columns)` | Correlação de Pearson entre todos os pares das colunas |
+| `describe($column)` | Contagem, ausentes, média, desvio padrão amostral, mínimo, quartis (interpolação linear) e máximo |
+| `Dataset::fromCsv($path, $options)` | Carrega um arquivo CSV e devolve um `Dataset` |
+| `groupBy($key, $value)` | Contagem, soma, média, mínimo e máximo de `$value` para cada valor de `$key` |
+| `linearRegression($x, $y)` | Reta de mínimos quadrados simples `y = inclinação * x + intercepto`, com R² |
+| `rowCount()` | Número de linhas carregadas |
+| `survey()` | Análise de questionários sobre os dados carregados |
 
-A [página da API](docs/pt-BR/api.md) diz como cada método trata células vazias e casos degenerados.
+### Questionários: `DataStat\Survey`
+
+| Função | O que faz |
+|---|---|
+| `cronbachAlpha($columns)` | Consistência interna de uma escala: quanto os itens variam juntos (alpha bruto) |
+| `frequencies($column)` | Quantas vezes cada resposta aparece |
+| `polychoricMatrix($columns, $smooth)` | Correlação entre itens ordinais, como respostas Likert, supondo que cada um recorta em categorias um traço de distribuição normal; estimada por máxima verossimilhança |
 
 ## Documentação
 
