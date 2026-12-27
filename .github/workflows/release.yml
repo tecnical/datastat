@@ -21,7 +21,12 @@ jobs:
       - name: Build
         run: |
           if [ "${{ matrix.libc }}" = musl ]; then
-            docker build --build-arg PHP_IMAGE=php:${{ matrix.php }}-cli-alpine --target build -t build .
+            # Em caso de falha, as linhas de erro viram anotações (visíveis sem abrir o log).
+            docker build --progress=plain --build-arg PHP_IMAGE=php:${{ matrix.php }}-cli-alpine --target build -t build . > build.log 2>&1 || {
+              cat build.log
+              grep -E -A6 'error(\[|:)|panicked' build.log | head -40 | awk '{ printf "%s%%0A", $0 }' | sed 's/^/::error::/'
+              exit 1
+            }
             image=php:${{ matrix.php }}-cli-alpine
           else
             docker build --build-arg PHP_VERSION=${{ matrix.php }} -f docker/glibc.Dockerfile -t build .
