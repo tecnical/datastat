@@ -4,15 +4,15 @@ FROM ${PHP_IMAGE} AS base
 USER root
 RUN apk add --no-cache cargo rust clang-dev $PHPIZE_DEPS
 WORKDIR /src
-COPY Cargo.toml Cargo.loc[k] ./
+COPY Cargo.toml Cargo.lock ./
 COPY .cargo .cargo
 COPY crates crates
 
 FROM base AS test
-RUN cargo test -p datastat-core
+RUN cargo test --locked -p datastat-core
 
 FROM base AS build
-RUN cargo build --release -p datastat
+RUN cargo build --locked --release -p datastat
 
 FROM ${PHP_IMAGE}
 USER root

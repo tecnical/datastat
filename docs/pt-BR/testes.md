@@ -1,0 +1,41 @@
+# Testes e origem dos dados
+
+Só é preciso Docker. Nenhum dado fica no repositório: você gera ou baixa em `bench/data/`, ignorado pelo git.
+
+## Testes
+
+```bash
+docker build --target test .                             # testes em Rust
+docker compose build
+docker compose run --rm php85 php tests/extension.php    # testes em PHP (também php84)
+```
+
+## Comparação com o pandas
+
+```bash
+mkdir -p bench/data
+docker compose run --rm php85 sh -c 'php bench/generate.php 100000 bench/data/validate.csv &&
+  php tests/validate/dump.php bench/data/validate.csv > bench/data/validate.json &&
+  php tests/validate/edge.php bench/data > bench/data/edge.json'
+docker compose run --rm pandas sh -c 'python tests/validate/compare.py bench/data/validate.csv bench/data/validate.json &&
+  python tests/validate/edge.py bench/data'
+```
+
+## Origem dos dados
+
+| Dado | Origem | Licença | Uso |
+|---|---|---|---|
+| Sintético (`id, nome, idade, latitude, longitude, quantidade, cidade`) | `php bench/generate.php <linhas> <arquivo>`, semente fixa, nomes inventados | parte deste projeto | benchmark, comparação com pandas |
+| Casos difíceis | gravados por `tests/validate/edge.php` | parte deste projeto | IDs longos, coluna constante, Windows-1252 |
+| GeoNames `allCountries` (13,5 milhões de linhas, 1,7 GB, separado por tabulação, sem cabeçalho) | <https://download.geonames.org/export/dump/allCountries.zip> | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), com crédito ao [GeoNames](https://www.geonames.org) | arquivo real grande |
+
+O GeoNames é atualizado diariamente, então contagens e resultados mudam com o tempo.
+
+## Benchmarks
+
+```bash
+docker compose run --rm php85 sh bench/run.sh        # sintético: 100 mil, 1 e 10 milhões de linhas
+docker compose run --rm php85 sh bench/geonames.sh   # baixa cerca de 400 MB, usa cerca de 2 GB em disco
+```
+
+A rodada de 10 milhões precisa de cerca de 8 GB de memória livre.

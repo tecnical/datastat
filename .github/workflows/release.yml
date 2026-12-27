@@ -1,0 +1,132 @@
+# Compila os binários. Em uma tag, cria um release em rascunho com eles.
+name: release
+
+on:
+  push:
+    tags: ["*.*.*"]
+    branches: ["feat/**"]
+  workflow_dispatch:
+
+jobs:
+  linux:
+    strategy:
+      fail-fast: false
+      matrix:
+        php: ["8.4", "8.5"]
+        libc: [glibc, musl]
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: |
+          if [ "${{ matrix.libc }}" = musl ]; then
+            docker build --build-arg PHP_IMAGE=php:${{ matrix.php }}-cli-alpine --target build -t build .
+            image=php:${{ matrix.php }}-cli-alpine
+          else
+            docker build --build-arg PHP_VERSION=${{ matrix.php }} -f docker/glibc.Dockerfile -t build .
+            image=php:${{ matrix.php }}-cli-bookworm
+          fi
+          mkdir dist
+          docker run --rm -v "$PWD/dist:/dist" build cp /src/target/release/libdatastat.so /dist/datastat.so
+          docker run --rm -v "$PWD:/app" -w /app -e DATASTAT_EXTENSION=/app/dist/datastat.so "$image" \
+            php -d extension=/app/dist/datastat.so tests/extension.php
+      - name: Package
+        run: |
+          version="${GITHUB_REF_NAME}"
+          [ "$GITHUB_REF_TYPE" = tag ] || version=dev
+          arch=$(uname -m); [ "$arch" = aarch64 ] && arch=arm64
+          cp LICENSE dist/
+          cd dist && zip "php_datastat-${version}_php${{ matrix.php }}-${arch}-linux-${{ matrix.libc }}-nts.zip" datastat.so LICENSE
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-${{ matrix.php }}-${{ matrix.libc }}-${{ matrix.runner }}
+          path: dist/*.zip
+
+  macos:
+    strategy:
+      fail-fast: false
+      matrix:
+        php: ["8.4", "8.5"]
+        runner: [macos-latest, macos-15-intel]
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ matrix.php }}
+      - name: Build and test
+        run: |
+          rustup toolchain install stable --profile minimal
+          cargo +stable build --locked --release -p datastat
+          mkdir dist && cp target/release/libdatastat.dylib dist/datastat.so
+          export DATASTAT_EXTENSION="$PWD/dist/datastat.so"
+          php -d extension="$DATASTAT_EXTENSION" tests/extension.php
+      - name: Package
+        run: |
+          version="${GITHUB_REF_NAME}"
+          [ "$GITHUB_REF_TYPE" = tag ] || version=dev
+          arch=$(uname -m)
+          cp LICENSE dist/
+          cd dist && zip "php_datastat-${version}_php${{ matrix.php }}-${arch}-darwin-bsdlibc-nts.zip" datastat.so LICENSE
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-${{ matrix.php }}-${{ matrix.runner }}
+          path: dist/*.zip
+
+  windows:
+    strategy:
+      fail-fast: false
+      matrix:
+        php: ["8.4", "8.5"]
+        ts: [nts, ts]
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ matrix.php }}
+        env:
+          phpts: ${{ matrix.ts }}
+      - name: Build and test
+        shell: pwsh
+        run: |
+          # ext-php-rs exige nightly no Windows (vectorcall).
+          rustup toolchain install nightly --profile minimal
+          cargo +nightly build --locked --release -p datastat
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          $env:DATASTAT_EXTENSION = "$PWD\target\release\datastat.dll"
+          php -d "extension=$env:DATASTAT_EXTENSION" tests/extension.php
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+      - name: Package
+        shell: pwsh
+        run: |
+          $version = if ($env:GITHUB_REF_TYPE -eq 'tag') { $env:GITHUB_REF_NAME } else { 'dev' }
+          $compiler = ([regex]'PHP Extension Build => .*,(V[SC]\d+)').Match((php -i | Out-String)).Groups[1].Value.ToLower()
+          if (-not $compiler) { throw 'compiler not found in php -i' }
+          $name = "php_datastat-$version-${{ matrix.php }}-${{ matrix.ts }}-$compiler-x86_64"
+          New-Item -ItemType Directory dist | Out-Null
+          Copy-Item target\release\datastat.dll "dist\$name.dll"
+          Copy-Item LICENSE dist\
+          Compress-Archive -Path dist\* -DestinationPath "$name.zip"
+          Move-Item "$name.zip" dist\
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-${{ matrix.php }}-${{ matrix.ts }}
+          path: dist/*.zip
+
+  publish:
+    if: github.ref_type == 'tag'
+    needs: [linux, macos, windows]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" dist/*.zip --repo "$GITHUB_REPOSITORY" --draft --generate-notes

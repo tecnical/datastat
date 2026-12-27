@@ -114,10 +114,15 @@ throws(fn () => Dataset::fromCsv($latin), 'sem encoding', 'encoding');
 throws(fn () => Dataset::fromCsv($basic, ['encoding' => 'latin9']), 'encoding desconhecido', 'encoding');
 throws(fn () => Dataset::fromCsv(csv('')), 'arquivo vazio', 'empty');
 
-$code = 'try { DataStat\Dataset::fromCsv($argv[1]); echo "leu"; } catch (DataStat\Exception $e) { echo "recusou"; }';
+// Sem aspas duplas: o escapeshellarg do Windows as troca por espaços.
+$code = 'try { DataStat\Dataset::fromCsv($argv[1]); echo \'leu\'; } catch (DataStat\Exception $e) { echo \'recusou\'; }';
+// Onde a extensão não está no php.ini (CI), o subprocesso também precisa dela.
+$extension = getenv('DATASTAT_EXTENSION');
 $out = shell_exec(sprintf(
-    '%s -d open_basedir=/tmp -r %s -- %s',
+    '%s %s -d open_basedir=%s -r %s -- %s',
     escapeshellarg(PHP_BINARY),
+    $extension ? '-d ' . escapeshellarg("extension=$extension") : '',
+    escapeshellarg(__DIR__),
     escapeshellarg($code),
     escapeshellarg($basic)
 ));

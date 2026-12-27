@@ -18,3 +18,13 @@ ls -l /tmp/geonames.txt | awk '{ printf "tamanho: %.0f MB\n", $5 / 1048576 }'
     echo "rowCount: ", $ds->rowCount(), PHP_EOL;
     echo "latitude (coluna 4): ", json_encode($ds->describe("4")), PHP_EOL;
 '
+
+echo "--- só latitude e longitude (opção columns)"
+/usr/bin/time -f 'tempo: %es, pico RSS: %MkB' php -d memory_limit=-1 -r '
+    $ds = DataStat\Dataset::fromCsv("/tmp/geonames.txt", [
+        "delimiter" => "\t", "header" => false, "quoting" => false, "maxRows" => 30_000_000,
+        "columns" => [4, 5],
+    ]);
+    echo "rowCount: ", $ds->rowCount(), PHP_EOL;
+    echo "latitude: ", json_encode($ds->describe("4")), PHP_EOL;
+'

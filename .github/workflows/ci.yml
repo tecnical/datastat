@@ -19,3 +19,14 @@ jobs:
         run: docker build --build-arg PHP_IMAGE=php:${{ matrix.php }}-cli-alpine -t datastat .
       - name: Testes em PHP
         run: docker run --rm -v "$PWD:/app" datastat php tests/extension.php
+      - name: Comparação com pandas
+        run: |
+          mkdir -p bench/data
+          docker run --rm -u "$(id -u):$(id -g)" -v "$PWD:/app" datastat sh -c '
+            php bench/generate.php 100000 bench/data/validate.csv &&
+            php tests/validate/dump.php bench/data/validate.csv > bench/data/validate.json &&
+            php tests/validate/edge.php bench/data > bench/data/edge.json'
+          docker run --rm -v "$PWD:/app" -w /app python:3-slim sh -c '
+            pip install --quiet pandas &&
+            python tests/validate/compare.py bench/data/validate.csv bench/data/validate.json &&
+            python tests/validate/edge.py bench/data'

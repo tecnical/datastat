@@ -1,0 +1,14 @@
+{
+    "name": "tecnical/datastat",
+    "type": "php-ext",
+    "description": "PHP extension written in Rust to analyze CSV files without a helper microservice",
+    "license": "MIT",
+    "require": {
+        "php": ">=8.4 <8.6"
+    },
+    "php-ext": {
+        "extension-name": "datastat",
+        "download-url-method": ["pre-packaged-binary"],
+        "os-families": ["linux", "darwin", "windows"]
+    }
+}

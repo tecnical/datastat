@@ -1,5 +1,7 @@
 # Benchmark
 
+> Tempos medidos na **v0.1**. A v0.2 ainda precisa ser medida com a máquina ociosa.
+
 Medido em 2026-12-27. Máquina com 32 GB de RAM; Docker Desktop (Windows) com 15,5 GB e 24 CPUs disponíveis. PHP 8.5.14 NTS em Alpine, `opcache` e JIT ligados nas três versões.
 
 Reproduzir: `docker compose run --rm php85 sh bench/run.sh`
@@ -30,6 +32,6 @@ Tarefa: estatísticas de `quantidade` e agrupamento por `cidade`, em um CSV sint
 
 `allCountries.txt`: 13.485.778 linhas, 19 colunas, 1,7 GB. `rowCount()` igual a `wc -l`. Leitura e um `describe` de latitude: **42,2 s e pico de 4,6 GB**.
 
-É o limite da v0.1: todas as colunas são carregadas, inclusive textos longos quase sem repetição. Uma opção para escolher colunas é o próximo passo natural.
+Sem `columns`, todas as colunas são carregadas, inclusive textos longos quase sem repetição. Na v0.2, carregando só latitude e longitude (`'columns' => [4, 5]`), o pico caiu de 4,6 GB para **330 MB**.
 
 Dados: [GeoNames](https://www.geonames.org), licença CC BY 4.0.
