@@ -60,6 +60,8 @@ pub enum Error {
     NotNumeric { column: String, line: u64 },
     DuplicateColumn(String),
     Empty,
+    /// Lista de colunas inválida para a análise pedida.
+    Columns { message: String },
 }
 
 impl fmt::Display for Error {
@@ -74,6 +76,7 @@ impl fmt::Display for Error {
             }
             Error::DuplicateColumn(c) => write!(f, "duplicate column in header: {c}"),
             Error::Empty => write!(f, "the file is empty"),
+            Error::Columns { message } => f.write_str(message),
         }
     }
 }

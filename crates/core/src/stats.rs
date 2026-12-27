@@ -1,4 +1,8 @@
 use crate::load::{Column, Dataset, Error, MISSING};
+use std::collections::HashSet;
+
+/// Matriz quadrada; `None` onde a medida não existe.
+pub type Matrix = Vec<Vec<Option<f64>>>;
 
 #[derive(Debug)]
 pub struct Describe {
@@ -75,7 +79,7 @@ impl Acc {
 }
 
 impl Dataset {
-    fn numeric(&self, name: &str) -> Result<&[f64], Error> {
+    pub(crate) fn numeric(&self, name: &str) -> Result<&[f64], Error> {
         match self.column(name)? {
             Column::Numeric(values) => Ok(values),
             Column::Text { first_text_line, .. } => {
@@ -191,6 +195,35 @@ impl Dataset {
         let p = self.pairs(x, y)?;
         Ok((p.n > 1 && p.sxx > 0.0 && p.syy > 0.0)
             .then(|| (p.sxy / (p.sxx.sqrt() * p.syy.sqrt())).clamp(-1.0, 1.0)))
+    }
+
+    /// Pearson entre todas as colunas, na ordem pedida, com pares completos.
+    pub fn correlation_matrix(&self, columns: &[String]) -> Result<Matrix, Error> {
+        self.require_distinct(columns)?;
+        let mut matrix = vec![vec![None; columns.len()]; columns.len()];
+        for (i, x) in columns.iter().enumerate() {
+            for (j, y) in columns.iter().enumerate().skip(i) {
+                let r = self.correlation(x, y)?;
+                // A diagonal calculada pode diferir de 1 no último bit.
+                let r = if i == j { r.map(|_| 1.0) } else { r };
+                matrix[i][j] = r;
+                matrix[j][i] = r;
+            }
+        }
+        Ok(matrix)
+    }
+
+    /// Listas de colunas exigem ao menos duas, sem repetição.
+    pub(crate) fn require_distinct(&self, columns: &[String]) -> Result<(), Error> {
+        let fail = |message: String| Err(Error::Columns { message });
+        if columns.len() < 2 {
+            return fail("at least two columns are required".into());
+        }
+        let mut seen = HashSet::new();
+        match columns.iter().find(|c| !seen.insert(c.as_str())) {
+            Some(repeated) => fail(format!("repeated column: {repeated}")),
+            None => Ok(()),
+        }
     }
 
     pub fn linear_regression(&self, x: &str, y: &str) -> Result<Regression, Error> {

@@ -113,3 +113,27 @@ fn correlation_never_leaves_the_valid_range() {
         assert!((-1.0..=1.0).contains(&r), "fator {factor}: {r}");
     }
 }
+
+fn names(columns: &[&str]) -> Vec<String> {
+    columns.iter().map(|c| c.to_string()).collect()
+}
+
+#[test]
+fn matrix_matches_pairwise() {
+    let ds = load("a,b,c\n1,2,7\n2,1,7\n3,4,7\n4,3,7\n", Options::default()).unwrap();
+    let m = ds.correlation_matrix(&names(&["a", "b", "c"])).unwrap();
+    assert_eq!(m[0][0], Some(1.0));
+    assert_eq!(m[0][1], ds.correlation("a", "b").unwrap());
+    close(m[0][1], 0.6);
+    assert_eq!(m[1][0], m[0][1]);
+    assert_eq!((m[0][2], m[2][0], m[2][2]), (None, None, None));
+}
+
+#[test]
+fn matrix_needs_two_distinct_columns() {
+    let ds = load("a\n1\n2\n", Options::default()).unwrap();
+    for columns in [&["a"][..], &["a", "a"], &[]] {
+        let result = ds.correlation_matrix(&names(columns));
+        assert!(matches!(result, Err(Error::Columns { .. })), "{columns:?}: {result:?}");
+    }
+}

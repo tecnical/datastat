@@ -1,11 +1,11 @@
 #![cfg_attr(windows, feature(abi_vectorcall))]
 
-use datastat_core::{Dataset as Data, Encoding, Error, Options};
+use datastat_core::{Dataset as Data, Encoding, Error, Matrix, Options};
 use ext_php_rs::boxed::ZBox;
 use ext_php_rs::exception::PhpException;
 use ext_php_rs::flags::ClassFlags;
 use ext_php_rs::prelude::*;
-use ext_php_rs::types::{ArrayKey, ZendHashTable};
+use ext_php_rs::types::{ArrayKey, ZendHashTable, Zval};
 use ext_php_rs::zend::{ce, ExecutorGlobals};
 
 #[php_class]
@@ -103,6 +103,12 @@ impl Dataset {
         self.data.correlation(&x, &y).map_err(core_error)
     }
 
+    pub fn correlation_matrix(&self, columns: &ZendHashTable) -> PhpResult<ZBox<ZendHashTable>> {
+        let columns = column_list(columns)?;
+        let matrix = self.data.correlation_matrix(&columns).map_err(core_error)?;
+        matrix_table(&columns, &matrix)
+    }
+
     pub fn linear_regression(&self, x: String, y: String) -> PhpResult<ZBox<ZendHashTable>> {
         let r = self.data.linear_regression(&x, &y).map_err(core_error)?;
         let mut out = ZendHashTable::new();
@@ -111,6 +117,33 @@ impl Dataset {
         out.insert("r2", r.r2)?;
         Ok(out)
     }
+}
+
+/// `[coluna => [coluna => valor]]`, na ordem pedida.
+fn matrix_table(columns: &[String], matrix: &Matrix) -> PhpResult<ZBox<ZendHashTable>> {
+    let mut out = ZendHashTable::new();
+    for (name, row) in columns.iter().zip(matrix) {
+        let mut item = ZendHashTable::new();
+        for (other, value) in columns.iter().zip(row) {
+            item.insert(array_key(other), *value)?;
+        }
+        out.insert(array_key(name), item)?;
+    }
+    Ok(out)
+}
+
+/// Nomes de colunas passados a um método; inteiros valem para arquivos sem cabeçalho.
+fn column_list(table: &ZendHashTable) -> PhpResult<Vec<String>> {
+    table
+        .iter()
+        .map(|(_, item)| column_name(item).ok_or_else(|| fail("expected a list of column names")))
+        .collect()
+}
+
+fn column_name(item: &Zval) -> Option<String> {
+    item.string()
+        .filter(|_| item.is_string())
+        .or_else(|| item.long().map(|n| n.to_string()))
 }
 
 /// Mesma regra do PHP: texto que é um inteiro canônico vira chave inteira.
@@ -174,14 +207,7 @@ fn parse_encoding(value: Option<&str>) -> PhpResult<Encoding> {
 fn parse_columns(value: Option<&ZendHashTable>) -> PhpResult<Vec<String>> {
     let invalid = || fail("option columns: expected a non-empty list of column names");
     let list = value.filter(|list| !list.is_empty()).ok_or_else(invalid)?;
-    list.iter()
-        .map(|(_, item)| {
-            item.string()
-                .filter(|_| item.is_string())
-                .or_else(|| item.long().map(|n| n.to_string()))
-                .ok_or_else(invalid)
-        })
-        .collect()
+    list.iter().map(|(_, item)| column_name(item).ok_or_else(invalid)).collect()
 }
 
 #[php_module]

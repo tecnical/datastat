@@ -107,6 +107,13 @@ throws(fn () => Dataset::fromCsv($basic, ['columns' => [1.5]]), 'columns com flo
 $noHeader = Dataset::fromCsv(csv("1,2\n"), ['header' => false, 'columns' => [1]]);
 check($noHeader->columns() === ['1'], 'columns por posição sem cabeçalho');
 
+$pair = Dataset::fromCsv(csv("a,b\n1,2\n2,1\n3,4\n4,3\n"));
+$m = $pair->correlationMatrix(['b', 'a']);
+check(array_keys($m) === ['b', 'a'] && array_keys($m['a']) === ['b', 'a'], 'matriz na ordem pedida');
+check(close($m['a']['b'], 0.6) && close($m['a']['a'], 1.0), 'valores da matriz');
+throws(fn () => $pair->correlationMatrix(['a']), 'matriz de uma coluna', 'two');
+throws(fn () => $pair->correlationMatrix(['a', 'a']), 'matriz repetida', 'repeated');
+
 $latin = csv("cidade,pre\xE7o\nS\xE3o Paulo,2\n");
 $w = Dataset::fromCsv($latin, ['encoding' => 'windows-1252']);
 check($w->columns() === ['cidade', 'preço'] && array_keys($w->groupBy('cidade', 'preço')) === ['São Paulo'], 'windows-1252');
