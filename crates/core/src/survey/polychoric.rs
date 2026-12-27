@@ -146,8 +146,8 @@ fn estimate_pair(table: Vec<Vec<f64>>) -> Option<f64> {
     let row_sums: Vec<f64> = table.iter().map(|row| row.iter().sum()).collect();
     let column_sums: Vec<f64> =
         (0..used.len()).map(|j| table.iter().map(|row| row[j]).sum()).collect();
-    // A correção não é renormalizada e pode levar o acumulado além de 1.
-    let beyond = |sums: &[f64]| sums[..sums.len() - 1].iter().sum::<f64>() > 1.0 + 1e-12;
+    // A correção não é renormalizada; acumulado em 1 deixa a última categoria sem área.
+    let beyond = |sums: &[f64]| sums[..sums.len() - 1].iter().sum::<f64>() >= 1.0 - 1e-12;
     if beyond(&row_sums) || beyond(&column_sums) {
         return None;
     }
@@ -171,8 +171,10 @@ fn maximum_likelihood(table: &[Vec<f64>], rows: &[f64], columns: &[f64]) -> f64 
         for (i, row) in table.iter().enumerate() {
             for (j, &observed) in row.iter().enumerate() {
                 let p = cdf[i + 1][j + 1] - cdf[i][j + 1] - cdf[i + 1][j] + cdf[i][j];
-                if observed > 0.0 && p > 0.0 {
-                    loss -= observed * p.ln();
+                if observed > 0.0 {
+                    // O psych ignora P <= 0, o que torna de graça as respostas que contradizem
+                    // o rho e cria um falso ótimo perto de ±1.
+                    loss -= observed * p.max(1e-300).ln();
                 }
             }
         }

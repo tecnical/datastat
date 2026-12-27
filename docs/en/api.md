@@ -71,9 +71,9 @@ $survey->polychoricMatrix($items);    // same shape as correlationMatrix
 
 - `frequencies` skips empty cells, orders answers like `groupBy` and is limited by `maxGroups`.
 - `cronbachAlpha` is the raw alpha, from covariances of the pairwise complete rows. It is `null` when the total variance is zero or a pair of items has fewer than two complete rows.
-- `polychoricMatrix` follows the `psych::polychoric` defaults: items must be integers spanning at most 8 categories; if all items reach the same maximum, thresholds come from each item and no correction is applied; otherwise they come from each pair, and empty cells get a 0.5 continuity correction. A matrix that is not positive definite is smoothed, unless `$smooth` is `false`. A pair that cannot be estimated is `null`, and then nothing is smoothed. `psych` stops with an error when the correction breaks the thresholds; datastat returns `null` for that pair.
+- `polychoricMatrix` follows the `psych::polychoric` defaults: items must be integers spanning at most 8 categories; if all items reach the same maximum, thresholds come from each item and no correction is applied; otherwise they come from each pair, and empty cells get a 0.5 continuity correction. A matrix that is not positive definite is smoothed, unless `$smooth` is `false`. A pair that cannot be estimated is `null`, and then nothing is smoothed. When the correction pushes the accumulated proportions to 1 or beyond, the thresholds are meaningless and datastat returns `null` for that pair (`psych` stops with an error or returns an arbitrary value). This is common when the top answers are rare; merging rare categories helps.
 - In both, an item with no variation throws, naming the column.
-- Results match R within 1e-9 (Pearson, alpha) and 5e-4 (polychoric: R's optimizer stops earlier).
+- On the validation data, results match R within 1e-9 (Pearson, alpha) and 5e-4 (polychoric: R's optimizer stops earlier). Polychoric values can differ more for pairs with empty cells and near-perfect association, which the data determine poorly. Unlike `psych`, an answer the model finds impossible is penalised rather than ignored, which matters for strongly skewed, negatively correlated items.
 
 ## Differences from pandas
 

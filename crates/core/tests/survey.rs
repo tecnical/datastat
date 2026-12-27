@@ -174,3 +174,22 @@ fn polychoric_smooths_a_matrix_that_is_not_positive_definite() {
     assert!(smooth[0][2].unwrap() > -0.9, "{smooth:?}");
     assert_eq!(smooth[0][0], Some(1.0));
 }
+
+#[test]
+fn polychoric_contradicting_cells_are_not_free() {
+    // Associação negativa forte com assimetria: ignorar células de P <= 0 criava um falso ótimo em -1.
+    let data = rows(
+        "a,b",
+        &[("1,1", 168), ("1,2", 123), ("1,3", 8), ("2,1", 121), ("3,1", 11), ("3,3", 1)],
+    );
+    let r = polychoric(&data, &["a", "b"]).unwrap()[0][1].unwrap();
+    // Valor do psych 2.5.6 nesta tabela.
+    assert!((r + 0.6961994).abs() < 5e-4, "{r}");
+}
+
+#[test]
+fn polychoric_correction_reaching_one_is_none() {
+    // As duas células zeradas levam o acumulado a exatamente 1: a última categoria fica sem área.
+    let data = rows("a,b", &[("1,1", 5), ("2,2", 5), ("3,1", 1)]);
+    assert_eq!(polychoric(&data, &["a", "b"]).unwrap()[0][1], None);
+}

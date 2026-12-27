@@ -71,9 +71,9 @@ $survey->polychoricMatrix($itens);    // mesmo formato de correlationMatrix
 
 - `frequencies` ignora células vazias, ordena as respostas como o `groupBy` e é limitado por `maxGroups`.
 - `cronbachAlpha` é o alpha bruto, com as covariâncias das linhas completas de cada par. É `null` quando a variância total é zero ou um par de itens tem menos de duas linhas completas.
-- `polychoricMatrix` segue os padrões do `psych::polychoric`: itens inteiros, com no máximo 8 categorias ao todo; se todos chegam ao mesmo valor máximo, os limiares são de cada item e não há correção; caso contrário, são de cada par, e células vazias recebem correção de continuidade de 0,5. Uma matriz que não é positiva definida é suavizada, a menos que `$smooth` seja `false`. Um par que não pode ser estimado é `null`, e então nada é suavizado. O `psych` para com erro quando a correção estraga os limiares; o datastat devolve `null` nesse par.
+- `polychoricMatrix` segue os padrões do `psych::polychoric`: itens inteiros, com no máximo 8 categorias ao todo; se todos chegam ao mesmo valor máximo, os limiares são de cada item e não há correção; caso contrário, são de cada par, e células vazias recebem correção de continuidade de 0,5. Uma matriz que não é positiva definida é suavizada, a menos que `$smooth` seja `false`. Um par que não pode ser estimado é `null`, e então nada é suavizado. Quando a correção leva as proporções acumuladas a 1 ou mais, os limiares perdem o sentido e o datastat devolve `null` nesse par (o `psych` para com erro ou devolve um valor arbitrário). Isso é comum quando as respostas mais altas são raras; juntar categorias raras ajuda.
 - Nos dois, um item sem variação lança erro com o nome da coluna.
-- Os resultados batem com o R dentro de 1e-9 (Pearson, alpha) e 5e-4 (policórica: o otimizador do R para antes).
+- Nos dados de validação, os resultados batem com o R dentro de 1e-9 (Pearson, alpha) e 5e-4 (policórica: o otimizador do R para antes). Na policórica, a diferença pode ser maior em pares com células vazias e associação quase perfeita, que os dados determinam mal. Ao contrário do `psych`, uma resposta que o modelo considera impossível é penalizada em vez de ignorada, o que importa em itens muito assimétricos e negativamente correlacionados.
 
 ## Diferenças em relação ao pandas
 
