@@ -30,3 +30,20 @@ jobs:
             pip install --quiet pandas &&
             python tests/validate/compare.py bench/data/validate.csv bench/data/validate.json &&
             python tests/validate/edge.py bench/data'
+
+  survey:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Extensão
+        run: docker build -t datastat .
+      - name: Imagem do R
+        run: docker build -t datastat-r -f docker/r.Dockerfile docker
+      - name: Comparação com R
+        run: |
+          mkdir -p bench/data/survey
+          run() { docker run --rm -u "$(id -u):$(id -g)" -v "$PWD:/app" -w /app "$@"; }
+          run datastat php tests/validate/survey/generate.php bench/data/survey
+          run datastat-r Rscript tests/validate/survey/reference.R bench/data/survey
+          run datastat php tests/validate/survey/dump.php bench/data/survey
+          run python:3-slim python tests/validate/survey/compare.py bench/data/survey
