@@ -1,0 +1,12 @@
+[package]
+name = "datastat"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+datastat-core = { path = "../core" }
+ext-php-rs = "0.17.4"

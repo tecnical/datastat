@@ -1,0 +1,6 @@
+target
+bench/data
+.env
+docker-compose.original.yml
+.git
+.superpowers

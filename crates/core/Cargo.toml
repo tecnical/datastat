@@ -1,0 +1,8 @@
+[package]
+name = "datastat-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+csv = "1.4.0"
