@@ -1,5 +1,7 @@
 #![cfg_attr(windows, feature(abi_vectorcall))]
 
+mod survey;
+
 use datastat_core::{Dataset as Data, Encoding, Error, Matrix, Options};
 use ext_php_rs::boxed::ZBox;
 use ext_php_rs::exception::PhpException;
@@ -7,6 +9,8 @@ use ext_php_rs::flags::ClassFlags;
 use ext_php_rs::prelude::*;
 use ext_php_rs::types::{ArrayKey, ZendHashTable, Zval};
 use ext_php_rs::zend::{ce, ExecutorGlobals};
+use std::sync::Arc;
+use survey::Survey;
 
 #[php_class]
 #[php(name = "DataStat\\Exception")]
@@ -28,7 +32,7 @@ const DEFAULT_MAX_GROUPS: usize = 100_000;
 #[php(name = "DataStat\\Dataset")]
 #[php(flags = ClassFlags::Final)]
 pub struct Dataset {
-    data: Data,
+    data: Arc<Data>,
     max_groups: usize,
 }
 
@@ -46,7 +50,7 @@ impl Dataset {
         }
         let (options, max_groups) = parse_options(options)?;
         let data = Data::from_path(path.as_ref(), &options).map_err(core_error)?;
-        Ok(Dataset { data, max_groups })
+        Ok(Dataset { data: Arc::new(data), max_groups })
     }
 
     pub fn row_count(&self) -> usize {
@@ -78,14 +82,7 @@ impl Dataset {
 
     pub fn group_by(&self, key: String, value: String) -> PhpResult<ZBox<ZendHashTable>> {
         let groups = self.data.group_by(&key, &value).map_err(core_error)?;
-        // Montar um array grande demais mata o processo PHP, sem erro tratável.
-        if groups.len() > self.max_groups {
-            return Err(fail(format!(
-                "{} groups exceed maxGroups ({})",
-                groups.len(),
-                self.max_groups
-            )));
-        }
+        check_size(groups.len(), self.max_groups)?;
         let mut out = ZendHashTable::new();
         for group in groups {
             let mut item = ZendHashTable::new();
@@ -107,6 +104,10 @@ impl Dataset {
         let columns = column_list(columns)?;
         let matrix = self.data.correlation_matrix(&columns).map_err(core_error)?;
         matrix_table(&columns, &matrix)
+    }
+
+    pub fn survey(&self) -> Survey {
+        Survey { data: Arc::clone(&self.data), max_groups: self.max_groups }
     }
 
     pub fn linear_regression(&self, x: String, y: String) -> PhpResult<ZBox<ZendHashTable>> {
@@ -144,6 +145,14 @@ fn column_name(item: &Zval) -> Option<String> {
     item.string()
         .filter(|_| item.is_string())
         .or_else(|| item.long().map(|n| n.to_string()))
+}
+
+/// Montar um array grande demais mata o processo PHP, sem erro tratável.
+fn check_size(groups: usize, max_groups: usize) -> PhpResult<()> {
+    if groups > max_groups {
+        return Err(fail(format!("{groups} groups exceed maxGroups ({max_groups})")));
+    }
+    Ok(())
 }
 
 /// Mesma regra do PHP: texto que é um inteiro canônico vira chave inteira.
@@ -212,5 +221,5 @@ fn parse_columns(value: Option<&ZendHashTable>) -> PhpResult<Vec<String>> {
 
 #[php_module]
 pub fn get_module(module: ModuleBuilder) -> ModuleBuilder {
-    module.class::<DataStatException>().class::<Dataset>()
+    module.class::<DataStatException>().class::<Dataset>().class::<Survey>()
 }

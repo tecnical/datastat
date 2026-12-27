@@ -191,6 +191,12 @@ impl Dataset {
         Ok(Pairs { n, mean_x, mean_y, sxx, syy, sxy })
     }
 
+    /// Covariância amostral dos pares completos.
+    pub(crate) fn covariance(&self, x: &str, y: &str) -> Result<Option<f64>, Error> {
+        let p = self.pairs(x, y)?;
+        Ok((p.n > 1).then(|| p.sxy / (p.n - 1) as f64))
+    }
+
     pub fn correlation(&self, x: &str, y: &str) -> Result<Option<f64>, Error> {
         let p = self.pairs(x, y)?;
         Ok((p.n > 1 && p.sxx > 0.0 && p.syy > 0.0)

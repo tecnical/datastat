@@ -114,6 +114,24 @@ check(close($m['a']['b'], 0.6) && close($m['a']['a'], 1.0), 'valores da matriz')
 throws(fn () => $pair->correlationMatrix(['a']), 'matriz de uma coluna', 'two');
 throws(fn () => $pair->correlationMatrix(['a', 'a']), 'matriz repetida', 'repeated');
 
+$survey = (static function () {
+    $ds = Dataset::fromCsv(csv("a,b\n1,2\n2,1\n3,4\n4,3\n"));
+    $survey = $ds->survey();
+    unset($ds);
+    return $survey;
+})();
+$f = $survey->frequencies('a');
+check($f === [1 => 1, 2 => 1, 3 => 1, 4 => 1] && $f[2] === 1, 'frequências com chave inteira');
+check(close($survey->cronbachAlpha(['a', 'b']), 0.75), 'alpha');
+throws(fn () => $survey->cronbachAlpha(['a']), 'alpha de um item', 'two');
+throws(fn () => $survey->frequencies('zz'), 'frequência de coluna inexistente', 'zz');
+try {
+    new DataStat\Survey();
+    check(false, 'Survey sem construtor');
+} catch (Throwable) {
+}
+check((new ReflectionClass(DataStat\Survey::class))->isFinal(), 'Survey final');
+
 $latin = csv("cidade,pre\xE7o\nS\xE3o Paulo,2\n");
 $w = Dataset::fromCsv($latin, ['encoding' => 'windows-1252']);
 check($w->columns() === ['cidade', 'preço'] && array_keys($w->groupBy('cidade', 'preço')) === ['São Paulo'], 'windows-1252');
