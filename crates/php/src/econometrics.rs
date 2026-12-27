@@ -1,3 +1,6 @@
+// O nome do parâmetro em Rust é o do argumento nomeado em PHP.
+#![allow(non_snake_case)]
+
 use crate::{array_key, column_list, core_error, fail};
 use datastat_core::{Dataset as Data, Fit, Model};
 use ext_php_rs::boxed::ZBox;
@@ -16,7 +19,6 @@ pub struct Econometrics {
 }
 
 // Os nomes dos parâmetros são os dos argumentos nomeados em PHP.
-#[allow(non_snake_case)]
 #[php_impl]
 impl Econometrics {
     #[php(

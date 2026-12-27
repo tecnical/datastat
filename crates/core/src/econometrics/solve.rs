@@ -3,9 +3,6 @@
 
 use nalgebra::DMatrix;
 
-/// Fração da norma original abaixo da qual a coluna é combinação das anteriores.
-const COLLINEAR: f64 = 1e-14;
-
 pub(super) struct Solution {
     /// Índices das colunas mantidas.
     pub kept: Vec<usize>,
@@ -22,8 +19,14 @@ pub(super) fn dot(a: &[f64], b: &[f64]) -> f64 {
     a.iter().zip(b).map(|(x, y)| x * y).sum()
 }
 
-/// `scales` é a soma dos quadrados de cada coluna antes de qualquer transformação.
-pub(super) fn least_squares(columns: &[Vec<f64>], scales: &[f64], y: &[f64]) -> Solution {
+/// `scales` é a soma dos quadrados de cada coluna antes de qualquer transformação; a que
+/// fica com menos que `tolerance` dela é combinação das anteriores.
+pub(super) fn least_squares(
+    columns: &[Vec<f64>],
+    scales: &[f64],
+    y: &[f64],
+    tolerance: f64,
+) -> Solution {
     let k = columns.len();
     let mut kept = Vec::new();
     let mut q: Vec<Vec<f64>> = Vec::new();
@@ -40,7 +43,7 @@ pub(super) fn least_squares(columns: &[Vec<f64>], scales: &[f64], y: &[f64]) -> 
             }
         }
         let rest = dot(&v, &v);
-        if rest <= COLLINEAR * scales[index] {
+        if rest <= tolerance * scales[index] {
             continue;
         }
         let norm = rest.sqrt();

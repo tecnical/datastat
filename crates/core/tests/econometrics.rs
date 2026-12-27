@@ -179,3 +179,66 @@ fn too_many_coefficients() {
     let rows: String = (0..1100).map(|i| format!("g{i},{i}\n")).collect();
     refused(csv(&format!("g,y\n{rows}")).ols(&model("y", &["g"])), "1000");
 }
+
+const B: &str = "id,x,y\n1,1,2\n1,2,4\n2,3,10\n2,5,13\n";
+const D: &str = "f1,f2,x,y\na,x,1,1\na,x,2,3\na,x,4,4\nb,x,3,9\nb,y,5,9\nc,y,7,9\n";
+
+fn with_effects(mut m: Model, effects: &[&str]) -> Model {
+    m.fixed_effects = names(effects);
+    m
+}
+
+#[test]
+fn one_way_fixed_effect() {
+    let fit = csv(B).ols(&with_effects(model("y", &["x"]), &["id"])).unwrap();
+    assert_eq!(names_of(&fit), ["x"]);
+    let x = coefficient(&fit, "x");
+    close(x.estimate, 1.6);
+    close(x.se.unwrap(), 0.2);
+    close(x.p.unwrap(), 0.0791668483211311);
+    close(fit.r2.unwrap(), 0.998730158730159);
+    close(fit.adj_r2.unwrap(), 0.996190476190476);
+    close(fit.within_r2.unwrap(), 0.984615384615385);
+}
+
+#[test]
+fn singletons_chain() {
+    let fit = csv(D).ols(&with_effects(model("y", &["x"]), &["f1", "f2"])).unwrap();
+    assert_eq!((fit.n, fit.singletons, fit.missing), (3, 3, 0));
+    let x = coefficient(&fit, "x");
+    close(x.estimate, 0.928571428571429);
+    close(x.se.unwrap(), 0.371153744479045);
+    close(x.p.unwrap(), 0.242075436647353);
+    close(fit.r2.unwrap(), 0.862244897959184);
+}
+
+#[test]
+fn keep_singletons() {
+    let mut m = with_effects(model("y", &["x"]), &["f1", "f2"]);
+    let removed = csv(D).ols(&m).unwrap();
+    m.remove_singletons = false;
+    let kept = csv(D).ols(&m).unwrap();
+    assert_eq!((kept.n, kept.singletons), (6, 0));
+    close(coefficient(&kept, "x").estimate, coefficient(&removed, "x").estimate);
+}
+
+#[test]
+fn combined_effect_matches_concatenated_column() {
+    let data = "a,b,ab,x,y\n1,1,11,1,2\n1,1,11,2,3\n1,2,12,3,7\n1,2,12,5,8\n2,1,21,4,4\n2,1,21,6,9\n2,2,22,2,1\n2,2,22,7,5\n";
+    let combined = csv(data).ols(&with_effects(model("y", &["x"]), &["a^b"])).unwrap();
+    let single = csv(data).ols(&with_effects(model("y", &["x"]), &["ab"])).unwrap();
+    close(coefficient(&combined, "x").estimate, coefficient(&single, "x").estimate);
+    close(coefficient(&combined, "x").se.unwrap(), coefficient(&single, "x").se.unwrap());
+}
+
+#[test]
+fn fixed_effect_also_as_term_is_collinear() {
+    let fit = csv(B).ols(&with_effects(model("y", &["x", "id"]), &["id"])).unwrap();
+    assert_eq!(fit.collinear, ["id"]);
+    assert_eq!(names_of(&fit), ["x"]);
+}
+
+#[test]
+fn all_singletons() {
+    refused(csv("id,x,y\n1,1,2\n2,2,4\n3,3,5\n").ols(&with_effects(model("y", &["x"]), &["id"])), "observations");
+}

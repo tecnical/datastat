@@ -1,5 +1,6 @@
 //! Regressão linear com os números do `fixest::feols`.
 
+mod absorb;
 mod design;
 mod solve;
 
@@ -11,6 +12,10 @@ use std::collections::HashSet;
 
 /// Uma coluna de texto com milhares de níveis passada como termo não deve consumir a memória.
 const MAX_COEFFICIENTS: usize = 1000;
+/// Fração da norma original que sobra de uma coluna dependente. Depois de absorver
+/// efeitos fixos sobra o erro da iteração, por isso o limite é o do `fixest`.
+const COLLINEAR: f64 = 1e-14;
+const COLLINEAR_ABSORBED: f64 = 1e-10;
 /// Soma dos quadrados dos resíduos, relativa à da resposta, que é só arredondamento.
 const PERFECT_FIT: f64 = 1e-24;
 
@@ -65,8 +70,10 @@ fn fit(data: &Dataset, model: &Model, mut used: Vec<bool>) -> Result<Fit, Error>
     if let Some(repeated) = model.terms.iter().find(|t| !seen.insert(t.as_str())) {
         return Err(fail(format!("repeated term or response used as term: {repeated}")));
     }
-    for term in terms.iter().chain([&response]) {
-        design::reject_na(data, term.column, &used)?;
+    let effect_columns: Vec<&str> =
+        model.fixed_effects.iter().flat_map(|e| e.split('^')).map(str::trim).collect();
+    for column in terms.iter().chain([&response]).map(|t| t.column).chain(effect_columns.iter().copied()) {
+        design::reject_na(data, column, &used)?;
     }
     for (column, _) in &model.reference {
         let applies = terms
@@ -85,20 +92,43 @@ fn fit(data: &Dataset, model: &Model, mut used: Vec<bool>) -> Result<Fit, Error>
     for term in terms.iter().chain([&response]) {
         design::require(&mut used, data, term)?;
     }
-    let rows: Vec<usize> = (0..used.len()).filter(|&i| used[i]).collect();
+    for &column in &effect_columns {
+        design::require(&mut used, data, &design::parse(column))?;
+    }
+    let mut rows: Vec<usize> = (0..used.len()).filter(|&i| used[i]).collect();
     let missing = candidates - rows.len();
+
+    let mut effects = model
+        .fixed_effects
+        .iter()
+        .map(|spec| absorb::effect(data, spec, &rows))
+        .collect::<Result<Vec<_>, _>>()?;
+    let mut singletons = 0;
+    if model.remove_singletons && !effects.is_empty() {
+        let keep = absorb::without_singletons(&effects, rows.len());
+        effects = absorb::restrict(&effects, &keep);
+        let before = rows.len();
+        rows = rows.iter().zip(&keep).filter(|(_, &k)| k).map(|(&r, _)| r).collect();
+        singletons = before - rows.len();
+    }
     let n = rows.len();
+    if n == 0 {
+        return Err(fail("no observations left"));
+    }
 
     let y_all = response.values(data)?;
     let y: Vec<f64> = rows.iter().map(|&r| y_all[r]).collect();
-    let mut regressors = vec![Regressor { name: "(Intercept)".into(), values: vec![1.0; n] }];
+    let mut regressors = Vec::new();
+    if effects.is_empty() {
+        regressors.push(Regressor { name: "(Intercept)".into(), values: vec![1.0; n] });
+    }
     for term in &terms {
         let reference =
             model.reference.iter().find(|(c, _)| c == term.column).map(|(_, level)| level.as_str());
         let room = MAX_COEFFICIENTS.saturating_sub(regressors.len());
         regressors.extend(design::regressors(data, term, &rows, reference, room)?);
     }
-    let (names, columns): (Vec<String>, Vec<Vec<f64>>) =
+    let (names, mut columns): (Vec<String>, Vec<Vec<f64>>) =
         regressors.into_iter().map(|r| (r.name, r.values)).unzip();
     let scales: Vec<f64> = columns.iter().map(|c| dot(c, c)).collect();
     let y_squares = dot(&y, &y);
@@ -106,8 +136,26 @@ fn fit(data: &Dataset, model: &Model, mut used: Vec<bool>) -> Result<Fit, Error>
         return Err(fail("values too large to be used in a regression"));
     }
 
-    let solution = least_squares(&columns, &scales, &y);
-    let parameters = solution.kept.len();
+    let mean = y.iter().sum::<f64>() / n as f64;
+    let tss: f64 = y.iter().map(|v| (v - mean) * (v - mean)).sum();
+    let mut within = y.clone();
+    let mut tolerance = COLLINEAR;
+    if !effects.is_empty() {
+        for column in &mut columns {
+            *column = absorb::absorb(column, &effects)?;
+        }
+        within = absorb::absorb(&y, &effects)?;
+        tolerance = COLLINEAR_ABSORBED;
+    }
+
+    let solution = least_squares(&columns, &scales, &within, tolerance);
+    // Os níveis dos efeitos fixos, menos as redundâncias, também são parâmetros.
+    let absorbed = if effects.is_empty() {
+        0
+    } else {
+        effects.iter().map(|e| e.levels).sum::<usize>() - (effects.len() - 1)
+    };
+    let parameters = solution.kept.len() + absorbed;
     if n <= parameters {
         return Err(fail(format!("{n} observations are not enough for {parameters} parameters")));
     }
@@ -115,8 +163,6 @@ fn fit(data: &Dataset, model: &Model, mut used: Vec<bool>) -> Result<Fit, Error>
     if ssr <= PERFECT_FIT * y_squares {
         ssr = 0.0;
     }
-    let mean = y.iter().sum::<f64>() / n as f64;
-    let tss: f64 = y.iter().map(|v| (v - mean) * (v - mean)).sum();
     let r2 = (tss > 0.0).then(|| 1.0 - ssr / tss);
     let freedom = (n - parameters) as f64;
     let adj_r2 = r2.map(|r2| 1.0 - (1.0 - r2) * (n - 1) as f64 / freedom);
@@ -132,6 +178,9 @@ fn fit(data: &Dataset, model: &Model, mut used: Vec<bool>) -> Result<Fit, Error>
             coefficient(names[column].clone(), solution.beta[at], variance, &student)
         })
         .collect();
+    let within_tss = dot(&within, &within);
+    let within_r2 =
+        (!effects.is_empty() && within_tss > PERFECT_FIT * y_squares).then(|| 1.0 - ssr / within_tss);
     let collinear = (0..names.len())
         .filter(|i| !solution.kept.contains(i))
         .map(|i| names[i].clone())
@@ -142,10 +191,10 @@ fn fit(data: &Dataset, model: &Model, mut used: Vec<bool>) -> Result<Fit, Error>
         n,
         r2,
         adj_r2,
-        within_r2: None,
+        within_r2,
         clusters: None,
         missing,
-        singletons: 0,
+        singletons,
         collinear,
     })
 }
