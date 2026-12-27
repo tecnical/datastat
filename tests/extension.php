@@ -166,6 +166,9 @@ check((new ReflectionClass(DataStat\Econometrics::class))->isFinal(), 'Econometr
 $levels = Dataset::fromCsv(csv("g,y\na,1\na,3\nb,4\nb,6\nc,10\nc,12\n"))->econometrics();
 check(array_keys($levels->ols('y', ['g'], reference: ['g' => 'c'])['coefficients']) === ['(Intercept)', 'ga', 'gb'], 'referência');
 
+$split = Dataset::fromCsv(csv("s,x,y\n2024,1,2\n2024,2,4\n2024,3,5\n2025,1,1\n"))->econometrics()->olsSplit('s', 'y', ['x']);
+check(array_keys($split) === [2024, 2025] && $split[2024]['n'] === 3 && array_keys($split[2025]) === ['error'], 'olsSplit');
+
 $latin = csv("cidade,pre\xE7o\nS\xE3o Paulo,2\n");
 $w = Dataset::fromCsv($latin, ['encoding' => 'windows-1252']);
 check($w->columns() === ['cidade', 'preço'] && array_keys($w->groupBy('cidade', 'preço')) === ['São Paulo'], 'windows-1252');

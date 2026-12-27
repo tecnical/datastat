@@ -54,14 +54,48 @@ pub struct Fit {
     pub collinear: Vec<String>,
 }
 
+/// Resultado de cada subgrupo, com a chave.
+pub type Split = Vec<(String, Result<Fit, Error>)>;
+
 impl Dataset {
     pub fn ols(&self, model: &Model) -> Result<Fit, Error> {
         fit(self, model, vec![true; self.row_count()])
     }
+
+    /// A mesma regressão para cada valor de `split`, na ordem de `group_by`.
+    /// Um subgrupo que não pode ser estimado traz o erro dele sem derrubar os outros.
+    pub fn ols_split(&self, split: &str, model: &Model, max_groups: usize) -> Result<Split, Error> {
+        let mut used = vec![true; self.row_count()];
+        check(self, model, &used)?;
+        design::reject_na(self, split, &used)?;
+        design::require(&mut used, self, &design::parse_column(split))?;
+        let rows: Vec<usize> = (0..used.len()).filter(|&i| used[i]).collect();
+        let levels = design::levels(self, split, &rows)?;
+        let groups = levels.labels.len();
+        if groups > max_groups {
+            return Err(fail(format!("{groups} groups exceed maxGroups ({max_groups})")));
+        }
+        let mut members = vec![Vec::new(); groups];
+        rows.iter().zip(&levels.codes).for_each(|(&row, &group)| members[group].push(row));
+        Ok(levels
+            .labels
+            .into_iter()
+            .zip(members)
+            .map(|(label, rows)| {
+                let mut used = vec![false; self.row_count()];
+                rows.iter().for_each(|&row| used[row] = true);
+                (label, fit(self, model, used))
+            })
+            .collect())
+    }
 }
 
-/// Estima usando só as linhas marcadas em `used`.
-fn fit(data: &Dataset, model: &Model, mut used: Vec<bool>) -> Result<Fit, Error> {
+fn effect_columns(model: &Model) -> Vec<&str> {
+    model.fixed_effects.iter().flat_map(|e| e.split('^')).map(str::trim).collect()
+}
+
+/// Erros da chamada em si: valem para o modelo todo, não para um subgrupo.
+fn check(data: &Dataset, model: &Model, used: &[bool]) -> Result<(), Error> {
     if model.terms.is_empty() {
         return Err(fail("at least one term is required"));
     }
@@ -75,7 +109,7 @@ fn fit(data: &Dataset, model: &Model, mut used: Vec<bool>) -> Result<Fit, Error>
         model.fixed_effects.iter().flat_map(|e| e.split('^')).map(str::trim).collect();
     let grouping = effect_columns.iter().copied().chain(model.cluster.as_deref());
     for column in terms.iter().chain([&response]).map(|t| t.column).chain(grouping) {
-        design::reject_na(data, column, &used)?;
+        design::reject_na(data, column, used)?;
     }
     for (column, _) in &model.reference {
         let applies = terms
@@ -90,15 +124,33 @@ fn fit(data: &Dataset, model: &Model, mut used: Vec<bool>) -> Result<Fit, Error>
     // A resposta tem que ser numérica; um termo de texto vira categorias.
     response.values(data)?;
 
+    for term in &terms {
+        if !term.categorical(data)? {
+            term.values(data)?;
+        }
+    }
+    let grouping = effect_columns.into_iter().chain(model.cluster.as_deref());
+    for column in grouping {
+        data.column(column)?;
+    }
+    Ok(())
+}
+
+/// Estima usando só as linhas marcadas em `used`.
+fn fit(data: &Dataset, model: &Model, mut used: Vec<bool>) -> Result<Fit, Error> {
+    check(data, model, &used)?;
+    let response = design::parse(&model.response);
+    let terms: Vec<design::Term> = model.terms.iter().map(|t| design::parse(t)).collect();
+    let effect_columns = effect_columns(model);
     let candidates = used.iter().filter(|u| **u).count();
     for term in terms.iter().chain([&response]) {
         design::require(&mut used, data, term)?;
     }
     for &column in &effect_columns {
-        design::require(&mut used, data, &design::parse(column))?;
+        design::require(&mut used, data, &design::parse_column(column))?;
     }
     if let Some(cluster) = &model.cluster {
-        design::require(&mut used, data, &design::parse(cluster))?;
+        design::require(&mut used, data, &design::parse_column(cluster))?;
     }
     let mut rows: Vec<usize> = (0..used.len()).filter(|&i| used[i]).collect();
     let missing = candidates - rows.len();

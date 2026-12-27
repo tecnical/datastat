@@ -32,6 +32,11 @@ pub(super) fn parse(text: &str) -> Term<'_> {
     Term { name: text, column, kind }
 }
 
+/// Uma coluna pelo nome, sem interpretar `log()` ou `factor()`.
+pub(super) fn parse_column(name: &str) -> Term<'_> {
+    Term { name, column: name, kind: Kind::Plain }
+}
+
 impl Term<'_> {
     /// Texto e `factor()` viram uma indicadora por nível.
     pub fn categorical(&self, data: &Dataset) -> Result<bool, Error> {

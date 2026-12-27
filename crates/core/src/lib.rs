@@ -5,6 +5,6 @@ mod stats;
 mod econometrics;
 mod survey;
 
-pub use econometrics::{Coefficient, Fit, Model};
+pub use econometrics::{Coefficient, Fit, Model, Split};
 pub use load::{Column, Dataset, Encoding, Error, Options, MISSING};
 pub use stats::{Describe, Group, Matrix, Regression};

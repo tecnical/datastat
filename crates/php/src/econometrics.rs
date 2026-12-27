@@ -37,6 +37,35 @@ impl Econometrics {
         let model = model(response, terms, fixedEffects, cluster, reference, removeSingletons)?;
         fit_table(&self.data.ols(&model).map_err(core_error)?)
     }
+
+    #[php(defaults(removeSingletons = true), optional = fixedEffects)]
+    #[allow(clippy::too_many_arguments)]
+    pub fn ols_split(
+        &self,
+        split: String,
+        response: String,
+        terms: &ZendHashTable,
+        fixedEffects: Option<&ZendHashTable>,
+        cluster: Option<String>,
+        reference: Option<&ZendHashTable>,
+        removeSingletons: bool,
+    ) -> PhpResult<ZBox<ZendHashTable>> {
+        let model = model(response, terms, fixedEffects, cluster, reference, removeSingletons)?;
+        let groups = self.data.ols_split(&split, &model, self.max_groups).map_err(core_error)?;
+        let mut out = ZendHashTable::new();
+        for (key, fit) in groups {
+            let item = match fit {
+                Ok(fit) => fit_table(&fit)?,
+                Err(error) => {
+                    let mut item = ZendHashTable::new();
+                    item.insert("error", error.to_string())?;
+                    item
+                }
+            };
+            out.insert(array_key(&key), item)?;
+        }
+        Ok(out)
+    }
 }
 
 fn model(

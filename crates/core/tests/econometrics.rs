@@ -280,3 +280,43 @@ fn cluster_single_group() {
     let ds = csv("x,y,grupo\n1,2,a\n2,4,a\n3,5,a\n");
     refused(ds.ols(&clustered(model("y", &["x"]), "grupo")), "grupo");
 }
+
+#[test]
+fn split_matches_filtered() {
+    let data = "s,x,y\nb,1,2\nb,2,4\nb,3,5\nb,4,8\na,1,1\na,2,3\na,3,2\n,9,9\n";
+    let split = csv(data).ols_split("s", &model("y", &["x"]), 100).unwrap();
+    let keys: Vec<&str> = split.iter().map(|g| g.0.as_str()).collect();
+    assert_eq!(keys, ["a", "b"]);
+    for (key, filtered) in [("a", "x,y\n1,1\n2,3\n3,2\n"), ("b", "x,y\n1,2\n2,4\n3,5\n4,8\n")] {
+        let alone = csv(filtered).ols(&model("y", &["x"])).unwrap();
+        let group = split.iter().find(|g| g.0 == key).unwrap().1.as_ref().unwrap();
+        assert_eq!((group.n, group.missing), (alone.n, 0));
+        close(coefficient(group, "x").estimate, coefficient(&alone, "x").estimate);
+        close(coefficient(group, "x").se.unwrap(), coefficient(&alone, "x").se.unwrap());
+    }
+}
+
+#[test]
+fn split_bad_group_does_not_abort() {
+    let ds = csv("s,x,y\n1,1,2\n1,2,4\n1,3,5\n2,1,1\n");
+    let split = ds.ols_split("s", &model("y", &["x"]), 100).unwrap();
+    assert!(split[0].1.is_ok());
+    assert!(matches!(&split[1].1, Err(Error::Columns { message }) if message.contains("observations")));
+}
+
+#[test]
+fn split_call_errors_abort() {
+    let ds = csv("s,x,y,t\na,1,2,u\na,2,4,v\n");
+    for m in [model("y", &["zz"]), model("t", &["x"]), model("y", &[]), model("y", &["log(t)"])] {
+        assert!(ds.ols_split("s", &m, 100).is_err(), "{:?}", m.terms);
+    }
+    assert!(ds.ols_split("zz", &model("y", &["x"]), 100).is_err());
+    assert!(ds.ols_split("s", &clustered(model("y", &["x"]), "zz"), 100).is_err());
+    assert!(ds.ols_split("s", &with_effects(model("y", &["x"]), &["zz"]), 100).is_err());
+}
+
+#[test]
+fn split_respects_max_groups() {
+    let ds = csv("s,x,y\na,1,2\nb,2,4\n");
+    assert!(matches!(ds.ols_split("s", &model("y", &["x"]), 1), Err(Error::Columns { message }) if message.contains("maxGroups")));
+}
