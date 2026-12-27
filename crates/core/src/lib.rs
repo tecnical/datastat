@@ -1,5 +1,7 @@
 //! Leitura de CSV e estatísticas, sem dependência do PHP.
 
 mod load;
+mod stats;
 
 pub use load::{Column, Dataset, Error, Options, MISSING};
+pub use stats::{Describe, Group, Regression};
