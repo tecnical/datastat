@@ -1,0 +1,8 @@
+# Referência local: pode conter senhas e nomes internos
+docker-compose.original.yml
+.env
+
+# Build e dados baixados
+target/
+bench/data/
+.superpowers/
