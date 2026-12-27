@@ -21,11 +21,23 @@ docker compose run --rm pandas sh -c 'python tests/validate/compare.py bench/dat
   python tests/validate/edge.py bench/data'
 ```
 
+## Comparison with R
+
+The first command also writes the CSVs used in the [questionnaire examples](api.md#questionnaires-ds-survey). The reference comes from `psych` in the `r` service.
+
+```bash
+docker compose run --rm php85 php tests/validate/survey/generate.php bench/data/survey
+docker compose run --rm r Rscript tests/validate/survey/reference.R bench/data/survey
+docker compose run --rm php85 php tests/validate/survey/dump.php bench/data/survey
+docker compose run --rm pandas python tests/validate/survey/compare.py bench/data/survey
+```
+
 ## Data sources
 
 | Data | Origin | License | Used for |
 |---|---|---|---|
 | Synthetic (`id, nome, idade, latitude, longitude, quantidade, cidade`) | `php bench/generate.php <rows> <file>`, fixed seed, invented names | part of this project | benchmark, comparison with pandas |
+| Likert answers (`likert.csv`, `uneven.csv`, `small.csv`) | `tests/validate/survey/generate.php`, fixed seed, invented | part of this project | comparison with R, examples |
 | Edge cases | written by `tests/validate/edge.php` | part of this project | long IDs, constant column, Windows-1252 |
 | GeoNames `allCountries` (13.5 million rows, 1.7 GB, tab separated, no header) | <https://download.geonames.org/export/dump/allCountries.zip> | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), credit [GeoNames](https://www.geonames.org) | large real file |
 

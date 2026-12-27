@@ -13,6 +13,17 @@ $vendas->describe('valor');         // contagem, ausentes, média, desvio, quart
 $vendas->groupBy('loja', 'valor');  // contagem, soma, média, mínimo e máximo por loja
 ```
 
+Questionários (escalas Likert), conferidos com o `psych` do R:
+
+```php
+$respostas = DataStat\Dataset::fromCsv('respostas.csv');
+
+$respostas->correlationMatrix(['q1', 'q2', 'q3']);              // Pearson
+$respostas->survey()->frequencies('q1');                        // resposta => contagem
+$respostas->survey()->cronbachAlpha(['q1', 'q2', 'q3']);
+$respostas->survey()->polychoricMatrix(['q1', 'q2', 'q3']);
+```
+
 ## Como funciona
 
 datastat é uma extensão nativa do PHP (`.so` no Linux e macOS, `.dll` no Windows). O PHP a carrega ao iniciar, como `mbstring` ou `gd`. O Rust lê o CSV, guarda as colunas na própria memória e faz as contas; só os resultados viram valores PHP. Não há servidor, Python nem autoload do Composer.

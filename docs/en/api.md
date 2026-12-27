@@ -25,7 +25,7 @@ df = pd.read_csv('/data/sales.csv', sep=';', decimal=',')
 
 Without a header, columns are named `"0"`, `"1"`, ... and `columns` accepts those positions: `['columns' => [4, 5]]`. Loaded columns keep the file order.
 
-## Methods
+## General methods
 
 | datastat | pandas / numpy | Returns |
 |---|---|---|
@@ -35,6 +35,7 @@ Without a header, columns are named `"0"`, `"1"`, ... and `columns` accepts thos
 | `$ds->groupBy('k', 'v')` | `df.groupby('k')['v'].agg(['count','sum','mean','min','max'])` | array keyed by group |
 | `$ds->correlation('x', 'y')` | `df['x'].corr(df['y'])` | `?float` |
 | `$ds->linearRegression('x', 'y')` | see below | `slope, intercept, r2` |
+| `$ds->correlationMatrix(['a', 'b', 'c'])` | `df[['a','b','c']].corr()` (R: `cor(x, use = "pairwise.complete.obs")`) | `['a' => ['a' => 1.0, 'b' => ...], ...]` |
 
 pandas calls the quartiles `25%`, `50%` and `75%`; datastat calls them `q1`, `median` and `q3`.
 
@@ -45,6 +46,34 @@ r2 = pairs['x'].corr(pairs['y']) ** 2
 ```
 
 A value that cannot be computed is `null` (for example `std` with a single value, or a regression when `x` is constant).
+
+## Questionnaires: `$ds->survey()`
+
+`survey()` returns a `DataStat\Survey` over the data already loaded. The examples use the synthetic `likert.csv` (200 invented answers, items `q1` to `q12`), generated as shown in [testing](testing.md#comparison-with-r).
+
+```php
+$ds = DataStat\Dataset::fromCsv('bench/data/survey/likert.csv');
+$survey = $ds->survey();
+$items = ['q1', 'q2', 'q4', 'q5', 'q6'];
+
+$survey->frequencies('q1');           // answer => count
+$survey->cronbachAlpha($items);       // ?float
+$survey->polychoricMatrix($items);    // same shape as correlationMatrix
+```
+
+| datastat | R | Python |
+|---|---|---|
+| `$survey->frequencies('q1')` | `table(x$q1)` | `df['q1'].value_counts().sort_index()` |
+| `$survey->cronbachAlpha($items)` | `psych::alpha(x[items])$total$raw_alpha` | no pandas equivalent |
+| `$survey->polychoricMatrix($items, $smooth = true)` | `psych::polychoric(x[items])$rho` | no pandas equivalent |
+
+**Reverse-worded items** must be recoded before loading (in `likert.csv`, `q3` and `q9`). datastat never inverts an item.
+
+- `frequencies` skips empty cells, orders answers like `groupBy` and is limited by `maxGroups`.
+- `cronbachAlpha` is the raw alpha, from covariances of the pairwise complete rows. It is `null` when the total variance is zero or a pair of items has fewer than two complete rows.
+- `polychoricMatrix` follows the `psych::polychoric` defaults: items must be integers spanning at most 8 categories; if all items reach the same maximum, thresholds come from each item and no correction is applied; otherwise they come from each pair, and empty cells get a 0.5 continuity correction. A matrix that is not positive definite is smoothed, unless `$smooth` is `false`. A pair that cannot be estimated is `null`, and then nothing is smoothed. `psych` stops with an error when the correction breaks the thresholds; datastat returns `null` for that pair.
+- In both, an item with no variation throws, naming the column.
+- Results match R within 1e-9 (Pearson, alpha) and 5e-4 (polychoric: R's optimizer stops earlier).
 
 ## Differences from pandas
 

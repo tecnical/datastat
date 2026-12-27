@@ -25,7 +25,7 @@ df = pd.read_csv('/data/vendas.csv', sep=';', decimal=',')
 
 Sem cabeçalho, as colunas se chamam `"0"`, `"1"`, ... e `columns` aceita essas posições: `['columns' => [4, 5]]`. As colunas carregadas mantêm a ordem do arquivo.
 
-## Métodos
+## Métodos gerais
 
 | datastat | pandas / numpy | Retorno |
 |---|---|---|
@@ -35,6 +35,7 @@ Sem cabeçalho, as colunas se chamam `"0"`, `"1"`, ... e `columns` aceita essas 
 | `$ds->groupBy('k', 'v')` | `df.groupby('k')['v'].agg(['count','sum','mean','min','max'])` | array com uma chave por grupo |
 | `$ds->correlation('x', 'y')` | `df['x'].corr(df['y'])` | `?float` |
 | `$ds->linearRegression('x', 'y')` | veja abaixo | `slope, intercept, r2` |
+| `$ds->correlationMatrix(['a', 'b', 'c'])` | `df[['a','b','c']].corr()` (R: `cor(x, use = "pairwise.complete.obs")`) | `['a' => ['a' => 1.0, 'b' => ...], ...]` |
 
 O pandas chama os quartis de `25%`, `50%` e `75%`; o datastat usa `q1`, `median` e `q3`.
 
@@ -45,6 +46,34 @@ r2 = pares['x'].corr(pares['y']) ** 2
 ```
 
 Um valor que não pode ser calculado é `null` (por exemplo, `std` com um único valor, ou a regressão quando `x` é constante).
+
+## Questionários: `$ds->survey()`
+
+`survey()` devolve um `DataStat\Survey` sobre os dados já carregados. Os exemplos usam o `likert.csv` sintético (200 respostas inventadas, itens `q1` a `q12`), gerado como descrito em [testes](testes.md#comparação-com-o-r).
+
+```php
+$ds = DataStat\Dataset::fromCsv('bench/data/survey/likert.csv');
+$survey = $ds->survey();
+$itens = ['q1', 'q2', 'q4', 'q5', 'q6'];
+
+$survey->frequencies('q1');           // resposta => contagem
+$survey->cronbachAlpha($itens);       // ?float
+$survey->polychoricMatrix($itens);    // mesmo formato de correlationMatrix
+```
+
+| datastat | R | Python |
+|---|---|---|
+| `$survey->frequencies('q1')` | `table(x$q1)` | `df['q1'].value_counts().sort_index()` |
+| `$survey->cronbachAlpha($itens)` | `psych::alpha(x[itens])$total$raw_alpha` | não há no pandas |
+| `$survey->polychoricMatrix($itens, $smooth = true)` | `psych::polychoric(x[itens])$rho` | não há no pandas |
+
+**Itens reversos** precisam ser invertidos antes da leitura (no `likert.csv`, `q3` e `q9`). O datastat nunca inverte um item.
+
+- `frequencies` ignora células vazias, ordena as respostas como o `groupBy` e é limitado por `maxGroups`.
+- `cronbachAlpha` é o alpha bruto, com as covariâncias das linhas completas de cada par. É `null` quando a variância total é zero ou um par de itens tem menos de duas linhas completas.
+- `polychoricMatrix` segue os padrões do `psych::polychoric`: itens inteiros, com no máximo 8 categorias ao todo; se todos chegam ao mesmo valor máximo, os limiares são de cada item e não há correção; caso contrário, são de cada par, e células vazias recebem correção de continuidade de 0,5. Uma matriz que não é positiva definida é suavizada, a menos que `$smooth` seja `false`. Um par que não pode ser estimado é `null`, e então nada é suavizado. O `psych` para com erro quando a correção estraga os limiares; o datastat devolve `null` nesse par.
+- Nos dois, um item sem variação lança erro com o nome da coluna.
+- Os resultados batem com o R dentro de 1e-9 (Pearson, alpha) e 5e-4 (policórica: o otimizador do R para antes).
 
 ## Diferenças em relação ao pandas
 

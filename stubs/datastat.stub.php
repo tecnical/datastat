@@ -68,4 +68,44 @@ final class Dataset
      * @throws Exception
      */
     public function linearRegression(string $x, string $y): array {}
+
+    /**
+     * Pearson correlation between all columns, pairwise complete. pandas: df[columns].corr()
+     *
+     * @param list<string|int> $columns
+     * @return array<int|string, array<int|string, ?float>>
+     * @throws Exception
+     */
+    public function correlationMatrix(array $columns): array {}
+
+    /** Questionnaire analysis over the data already loaded. */
+    public function survey(): Survey {}
+}
+
+final class Survey
+{
+    /**
+     * R: table(x)
+     *
+     * @return array<int|string, int>
+     * @throws Exception
+     */
+    public function frequencies(string $column): array {}
+
+    /**
+     * Raw Cronbach's alpha. R: psych::alpha(x)$total$raw_alpha
+     *
+     * @param list<string|int> $columns
+     * @throws Exception
+     */
+    public function cronbachAlpha(array $columns): ?float {}
+
+    /**
+     * R: psych::polychoric(x)$rho
+     *
+     * @param list<string|int> $columns
+     * @return array<int|string, array<int|string, ?float>>
+     * @throws Exception
+     */
+    public function polychoricMatrix(array $columns, bool $smooth = true): array {}
 }

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.0 - unreleased
+
+- `correlationMatrix`: Pearson between several columns.
+- `survey()`: `frequencies`, `cronbachAlpha` and `polychoricMatrix` for Likert questionnaires, checked against R's `psych`.
+
 ## 0.2.0 - 2026-12-27
 
 - `columns` option: load only the columns you need.

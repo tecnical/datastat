@@ -366,7 +366,7 @@ dependencies = [
 
 [[package]]
 name = "datastat"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "datastat-core",
  "ext-php-rs",
@@ -374,7 +374,7 @@ dependencies = [
 
 [[package]]
 name = "datastat-core"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "csv",
  "encoding_rs",

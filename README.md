@@ -13,6 +13,17 @@ $sales->describe('amount');          // count, missing, mean, std, quartiles, mi
 $sales->groupBy('store', 'amount');  // count, sum, mean, min, max per store
 ```
 
+Questionnaires (Likert scales), checked against R's `psych`:
+
+```php
+$answers = DataStat\Dataset::fromCsv('answers.csv');
+
+$answers->correlationMatrix(['q1', 'q2', 'q3']);              // Pearson
+$answers->survey()->frequencies('q1');                        // answer => count
+$answers->survey()->cronbachAlpha(['q1', 'q2', 'q3']);
+$answers->survey()->polychoricMatrix(['q1', 'q2', 'q3']);
+```
+
 ## How it works
 
 datastat is a native PHP extension (`.so` on Linux and macOS, `.dll` on Windows). PHP loads it at startup, like `mbstring` or `gd`. Rust reads the CSV, keeps the columns in its own memory and does the math; only the results become PHP values. There is no server, no Python and no Composer autoloading involved.

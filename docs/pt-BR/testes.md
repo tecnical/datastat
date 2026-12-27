@@ -21,11 +21,23 @@ docker compose run --rm pandas sh -c 'python tests/validate/compare.py bench/dat
   python tests/validate/edge.py bench/data'
 ```
 
+## Comparação com o R
+
+O primeiro comando também grava os CSVs usados nos [exemplos de questionários](api.md#questionários-ds-survey). O gabarito vem do `psych`, no serviço `r`.
+
+```bash
+docker compose run --rm php85 php tests/validate/survey/generate.php bench/data/survey
+docker compose run --rm r Rscript tests/validate/survey/reference.R bench/data/survey
+docker compose run --rm php85 php tests/validate/survey/dump.php bench/data/survey
+docker compose run --rm pandas python tests/validate/survey/compare.py bench/data/survey
+```
+
 ## Origem dos dados
 
 | Dado | Origem | Licença | Uso |
 |---|---|---|---|
 | Sintético (`id, nome, idade, latitude, longitude, quantidade, cidade`) | `php bench/generate.php <linhas> <arquivo>`, semente fixa, nomes inventados | parte deste projeto | benchmark, comparação com pandas |
+| Respostas Likert (`likert.csv`, `uneven.csv`, `small.csv`) | `tests/validate/survey/generate.php`, semente fixa, inventadas | parte deste projeto | comparação com o R, exemplos |
 | Casos difíceis | gravados por `tests/validate/edge.php` | parte deste projeto | IDs longos, coluna constante, Windows-1252 |
 | GeoNames `allCountries` (13,5 milhões de linhas, 1,7 GB, separado por tabulação, sem cabeçalho) | <https://download.geonames.org/export/dump/allCountries.zip> | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), com crédito ao [GeoNames](https://www.geonames.org) | arquivo real grande |
 
