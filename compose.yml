@@ -29,3 +29,12 @@ services:
     working_dir: /app
     volumes:
       - .:/app
+
+  r:
+    build:
+      context: docker
+      dockerfile: r.Dockerfile
+    image: datastat:r
+    working_dir: /app
+    volumes:
+      - .:/app
