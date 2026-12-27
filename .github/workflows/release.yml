@@ -34,8 +34,10 @@ jobs:
           fi
           mkdir dist
           docker run --rm -v "$PWD/dist:/dist" build cp /src/target/release/libdatastat.so /dist/datastat.so
+          # No Alpine a extensão precisa do pacote libgcc, como diz a documentação.
+          setup=true; [ "${{ matrix.libc }}" != musl ] || setup="apk add --no-cache -q libgcc"
           docker run --rm -v "$PWD:/app" -w /app -e DATASTAT_EXTENSION=/app/dist/datastat.so "$image" \
-            php -d extension=/app/dist/datastat.so tests/extension.php > test.log 2>&1 || {
+            sh -c "$setup && php -d extension=/app/dist/datastat.so tests/extension.php" > test.log 2>&1 || {
               cat test.log
               head -30 test.log | awk '{ printf "%s%%0A", $0 }' | sed 's/^/::error::/'
               echo

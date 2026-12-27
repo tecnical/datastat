@@ -15,6 +15,8 @@ Available from version 0.2.0 on the [releases page](https://github.com/tecnical/
 
 The file must match your PHP version, architecture and thread safety. Check with `php -v` and `php -i | grep -E "Thread Safety|extension_dir"`. XAMPP on Windows uses TS.
 
+**Alpine:** run `apk add libgcc` first.
+
 **Linux and macOS:** unzip, copy `datastat.so` to the `extension_dir` and add `extension=datastat` to `php.ini`.
 
 **Windows:** unzip, copy the `.dll` to the `ext` folder, rename it to `php_datastat.dll` and add `extension=datastat` to `php.ini`.

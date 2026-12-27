@@ -15,6 +15,8 @@ Disponíveis a partir da versão 0.2.0 na [página de releases](https://github.c
 
 O arquivo precisa combinar com a versão do PHP, a arquitetura e o thread safety. Confira com `php -v` e `php -i | grep -E "Thread Safety|extension_dir"`. O XAMPP no Windows usa TS.
 
+**Alpine:** rode `apk add libgcc` antes.
+
 **Linux e macOS:** descompacte, copie `datastat.so` para o `extension_dir` e acrescente `extension=datastat` ao `php.ini`.
 
 **Windows:** descompacte, copie o `.dll` para a pasta `ext`, renomeie para `php_datastat.dll` e acrescente `extension=datastat` ao `php.ini`.
