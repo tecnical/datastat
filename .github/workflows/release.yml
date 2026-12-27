@@ -35,7 +35,13 @@ jobs:
           mkdir dist
           docker run --rm -v "$PWD/dist:/dist" build cp /src/target/release/libdatastat.so /dist/datastat.so
           docker run --rm -v "$PWD:/app" -w /app -e DATASTAT_EXTENSION=/app/dist/datastat.so "$image" \
-            php -d extension=/app/dist/datastat.so tests/extension.php
+            php -d extension=/app/dist/datastat.so tests/extension.php > test.log 2>&1 || {
+              cat test.log
+              head -30 test.log | awk '{ printf "%s%%0A", $0 }' | sed 's/^/::error::/'
+              echo
+              exit 1
+            }
+          cat test.log
       - name: Package
         run: |
           version="${GITHUB_REF_NAME}"
