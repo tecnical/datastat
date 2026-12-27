@@ -1,6 +1,6 @@
 mod common;
 use common::*;
-use datastat_core::{Error, Options};
+use datastat_core::{Encoding, Error, Options};
 
 fn comma() -> Options {
     Options { delimiter: b';', decimal: b',', ..Options::default() }
@@ -146,4 +146,43 @@ fn oversized_record_is_an_error() {
     let content = format!("v\n\"{}", "x\n".repeat(9 * 1024 * 1024));
     let err = load(content, Options::default()).unwrap_err();
     assert!(matches!(&err, Error::Parse { line: 2, message } if message.contains("16 MiB")), "{err:?}");
+}
+
+#[test]
+fn columns_loads_only_the_selected_ones_in_file_order() {
+    let opts = Options { columns: Some(vec!["c".into(), "a".into()]), ..Options::default() };
+    let ds = load("a,b,c\n1,x,3\n", opts).unwrap();
+    assert_eq!(ds.columns(), ["a", "c"]);
+    assert_eq!(numbers(&ds, "c"), vec![3.0]);
+    assert!(matches!(ds.column("b"), Err(Error::UnknownColumn(_))));
+}
+
+#[test]
+fn unknown_selected_column_is_an_error() {
+    let opts = Options { columns: Some(vec!["z".into()]), ..Options::default() };
+    let err = load("a\n1\n", opts).unwrap_err();
+    assert!(matches!(&err, Error::UnknownColumn(c) if c == "z"), "{err:?}");
+}
+
+#[test]
+fn windows_1252_is_decoded() {
+    let opts = Options { encoding: Encoding::Windows1252, ..Options::default() };
+    let ds = load(b"cidade,pre\xe7o\nS\xe3o Paulo,1\n", opts).unwrap();
+    assert_eq!(ds.columns(), ["cidade", "preço"]);
+    assert_eq!(dict(&ds, "cidade"), vec!["São Paulo"]);
+}
+
+#[test]
+fn empty_file_is_an_error() {
+    for content in ["", "\n\n"] {
+        let err = load(content, Options::default()).unwrap_err();
+        assert!(matches!(err, Error::Empty), "{content:?}: {err:?}");
+    }
+}
+
+#[test]
+fn integer_with_plus_sign_stays_text() {
+    let ds = load("tel,v\n+5511999999999,+1.5\n", Options::default()).unwrap();
+    assert_eq!(dict(&ds, "tel"), vec!["+5511999999999"]);
+    assert_eq!(numbers(&ds, "v"), vec![1.5]);
 }

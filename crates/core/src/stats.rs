@@ -189,7 +189,8 @@ impl Dataset {
 
     pub fn correlation(&self, x: &str, y: &str) -> Result<Option<f64>, Error> {
         let p = self.pairs(x, y)?;
-        Ok((p.n > 1 && p.sxx > 0.0 && p.syy > 0.0).then(|| p.sxy / (p.sxx.sqrt() * p.syy.sqrt())))
+        Ok((p.n > 1 && p.sxx > 0.0 && p.syy > 0.0)
+            .then(|| (p.sxy / (p.sxx.sqrt() * p.syy.sqrt())).clamp(-1.0, 1.0)))
     }
 
     pub fn linear_regression(&self, x: &str, y: &str) -> Result<Regression, Error> {

@@ -103,3 +103,13 @@ fn constant_decimal_column_has_no_slope() {
     assert_eq!(ds.correlation("x", "y").unwrap(), None);
     assert_eq!(ds.correlation("y", "x").unwrap(), None);
 }
+
+#[test]
+fn correlation_never_leaves_the_valid_range() {
+    for factor in [0.1, 0.7, 1.1, 3.3, -0.3, -1.7] {
+        let rows: String = (1..200).map(|i| format!("{},{}\n", i as f64 * 0.1, i as f64 * 0.1 * factor)).collect();
+        let ds = load(format!("x,y\n{rows}"), Options::default()).unwrap();
+        let r = ds.correlation("x", "y").unwrap().unwrap();
+        assert!((-1.0..=1.0).contains(&r), "fator {factor}: {r}");
+    }
+}

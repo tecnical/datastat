@@ -3,5 +3,5 @@
 mod load;
 mod stats;
 
-pub use load::{Column, Dataset, Error, Options, MISSING};
+pub use load::{Column, Dataset, Encoding, Error, Options, MISSING};
 pub use stats::{Describe, Group, Regression};

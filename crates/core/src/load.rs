@@ -1,4 +1,5 @@
 use csv::{ByteRecord, ReaderBuilder};
+use std::borrow::Cow;
 use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 use std::fmt;
@@ -12,17 +13,34 @@ pub const MISSING: u32 = u32::MAX;
 /// Limite de um registro: aspas não fechadas não podem levar o arquivo todo para a memória.
 const MAX_RECORD: usize = 16 * 1024 * 1024;
 
+#[derive(Clone, Copy)]
+pub enum Encoding {
+    Utf8,
+    Windows1252,
+}
+
 pub struct Options {
     pub delimiter: u8,
     pub decimal: u8,
     pub header: bool,
     pub quoting: bool,
     pub max_rows: usize,
+    pub encoding: Encoding,
+    /// `None` carrega todas as colunas.
+    pub columns: Option<Vec<String>>,
 }
 
 impl Default for Options {
     fn default() -> Self {
-        Options { delimiter: b',', decimal: b'.', header: true, quoting: true, max_rows: 5_000_000 }
+        Options {
+            delimiter: b',',
+            decimal: b'.',
+            header: true,
+            quoting: true,
+            max_rows: 5_000_000,
+            encoding: Encoding::Utf8,
+            columns: None,
+        }
     }
 }
 
@@ -41,19 +59,21 @@ pub enum Error {
     UnknownColumn(String),
     NotNumeric { column: String, line: u64 },
     DuplicateColumn(String),
+    Empty,
 }
 
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Error::Io(m) => write!(f, "erro de leitura: {m}"),
-            Error::Parse { line, message } => write!(f, "linha {line}: {message}"),
-            Error::TooManyRows { max } => write!(f, "o arquivo passa de maxRows ({max})"),
-            Error::UnknownColumn(c) => write!(f, "coluna inexistente: {c}"),
+            Error::Io(m) => write!(f, "read error: {m}"),
+            Error::Parse { line, message } => write!(f, "line {line}: {message}"),
+            Error::TooManyRows { max } => write!(f, "file exceeds maxRows ({max})"),
+            Error::UnknownColumn(c) => write!(f, "unknown column: {c}"),
             Error::NotNumeric { column, line } => {
-                write!(f, "coluna {column} não é numérica (texto na linha {line})")
+                write!(f, "column {column} is not numeric (text at line {line})")
             }
-            Error::DuplicateColumn(c) => write!(f, "coluna repetida no cabeçalho: {c}"),
+            Error::DuplicateColumn(c) => write!(f, "duplicate column in header: {c}"),
+            Error::Empty => write!(f, "the file is empty"),
         }
     }
 }
@@ -72,27 +92,43 @@ impl Dataset {
     pub fn from_path(path: &Path, opts: &Options) -> Result<Dataset, Error> {
         let meta = std::fs::metadata(path).map_err(io_error)?;
         if !meta.is_file() {
-            return Err(Error::Io("o caminho não é um arquivo comum".into()));
+            return Err(Error::Io("the path is not a regular file".into()));
         }
 
         // Um único descritor para as duas passagens: trocar o arquivo no caminho não mistura dados.
         let file = File::open(path).map_err(io_error)?;
         let mut names: Vec<String> = Vec::new();
         let mut text_offset: Vec<Option<u64>> = Vec::new();
+        // Posições, dentro do registro, das colunas carregadas.
+        let mut selected: Vec<usize> = Vec::new();
         let mut rows = 0usize;
+        let mut started = false;
         scan(&file, opts, |fields, offset, is_header| {
-            if names.is_empty() {
-                names = if is_header {
+            if !started {
+                started = true;
+                let all: Vec<String> = if is_header {
                     fields.iter().map(|s| s.to_string()).collect()
                 } else {
                     (0..fields.len()).map(|i| i.to_string()).collect()
                 };
-                text_offset = vec![None; names.len()];
                 if is_header {
                     let mut seen = HashSet::new();
-                    if let Some(dup) = names.iter().find(|n| !seen.insert(n.as_str())) {
+                    if let Some(dup) = all.iter().find(|n| !seen.insert(n.as_str())) {
                         return Err(Error::DuplicateColumn(dup.clone()));
                     }
+                }
+                selected = match &opts.columns {
+                    None => (0..all.len()).collect(),
+                    Some(wanted) => {
+                        if let Some(unknown) = wanted.iter().find(|w| !all.contains(w)) {
+                            return Err(Error::UnknownColumn(unknown.clone()));
+                        }
+                        (0..all.len()).filter(|&i| wanted.contains(&all[i])).collect()
+                    }
+                };
+                names = selected.iter().map(|&i| all[i].clone()).collect();
+                text_offset = vec![None; names.len()];
+                if is_header {
                     return Ok(());
                 }
             }
@@ -100,13 +136,17 @@ impl Dataset {
                 return Err(Error::TooManyRows { max: opts.max_rows });
             }
             rows += 1;
-            for (field, first) in fields.iter().zip(text_offset.iter_mut()) {
+            for (&index, first) in selected.iter().zip(text_offset.iter_mut()) {
+                let field = &fields[index];
                 if first.is_none() && !field.is_empty() && number(field, opts.decimal).is_none() {
                     *first = Some(offset);
                 }
             }
             Ok(())
         })?;
+        if !started {
+            return Err(Error::Empty);
+        }
 
         let offsets: Vec<u64> = text_offset.iter().flatten().copied().collect();
         let mut text_lines = lines_at(&file, &offsets)?.into_iter();
@@ -127,12 +167,13 @@ impl Dataset {
             if is_header {
                 return Ok(());
             }
-            let changed = || Error::Io("o arquivo mudou durante a leitura".into());
+            let changed = || Error::Io("the file changed while being read".into());
             loaded += 1;
-            if fields.len() != columns.len() {
+            if selected.iter().any(|&i| i >= fields.len()) {
                 return Err(changed());
             }
-            for ((field, column), codes_by_text) in fields.iter().zip(&mut columns).zip(&mut seen) {
+            for ((&index, column), codes_by_text) in selected.iter().zip(&mut columns).zip(&mut seen) {
+                let field: &str = &fields[index];
                 match column {
                     Column::Numeric(values) => values.push(if field.is_empty() {
                         f64::NAN
@@ -141,7 +182,7 @@ impl Dataset {
                     }),
                     Column::Text { codes, dict, .. } => codes.push(if field.is_empty() {
                         MISSING
-                    } else if let Some(code) = codes_by_text.get(*field) {
+                    } else if let Some(code) = codes_by_text.get(field) {
                         *code
                     } else {
                         let code = dict.len() as u32;
@@ -155,7 +196,7 @@ impl Dataset {
         })?;
 
         if loaded != rows {
-            return Err(Error::Io("o arquivo mudou durante a leitura".into()));
+            return Err(Error::Io("the file changed while being read".into()));
         }
 
         Ok(Dataset { names, columns, rows })
@@ -223,7 +264,7 @@ struct Limited<'a, R> {
 impl<R: Read> Read for Limited<'_, R> {
     fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
         if self.budget.get() == 0 {
-            return Err(io::Error::other("registro grande demais"));
+            return Err(io::Error::other("record too large"));
         }
         let size = buffer.len().min(self.budget.get());
         let read = self.inner.read(&mut buffer[..size])?;
@@ -236,7 +277,7 @@ impl<R: Read> Read for Limited<'_, R> {
 fn scan(
     mut file: &File,
     opts: &Options,
-    mut visit: impl FnMut(&[&str], u64, bool) -> Result<(), Error>,
+    mut visit: impl FnMut(&[Cow<'_, str>], u64, bool) -> Result<(), Error>,
 ) -> Result<(), Error> {
     file.seek(SeekFrom::Start(0)).map_err(io_error)?;
     // Uma linha sentinela depois do arquivo: se ela não voltar sozinha, há aspas abertas.
@@ -264,37 +305,45 @@ fn scan(
             return Err(parse_error(
                 file,
                 offset,
-                "registro maior que 16 MiB (aspas não fechadas?)".into(),
+                "record larger than 16 MiB (unclosed quote?)".into(),
             ));
         }
         if !read.map_err(io_error)? {
             // A sentinela foi engolida por um campo entre aspas.
-            return Err(Error::Io("aspas não fechadas".into()));
+            return Err(Error::Io("unclosed quote".into()));
         }
         if record.len() == 1 && record.get(0) == Some(&sentinel[..]) {
             return Ok(());
         }
         if record.iter().any(|field| field.windows(sentinel.len()).any(|w| w == sentinel)) {
-            return Err(parse_error(file, offset, "aspas não fechadas".into()));
+            return Err(parse_error(file, offset, "unclosed quote".into()));
         }
         let expected = *width.get_or_insert(record.len());
         if record.len() != expected {
-            let message = format!("{} campos, esperados {expected}", record.len());
+            let message = format!("{} fields, expected {expected}", record.len());
             return Err(parse_error(file, offset, message));
         }
         let is_first = offset == 0;
         let mut fields = Vec::with_capacity(record.len());
         for bytes in &record {
-            match std::str::from_utf8(bytes) {
-                Ok(field) => fields.push(field),
-                Err(_) => {
-                    return Err(parse_error(file, offset, "o arquivo não está em UTF-8".into()))
+            match opts.encoding {
+                Encoding::Utf8 => match std::str::from_utf8(bytes) {
+                    Ok(field) => fields.push(Cow::Borrowed(field)),
+                    Err(_) => {
+                        let message = "the file is not valid UTF-8 (try the encoding option)";
+                        return Err(parse_error(file, offset, message.into()));
+                    }
+                },
+                Encoding::Windows1252 => {
+                    fields.push(encoding_rs::WINDOWS_1252.decode_without_bom_handling(bytes).0)
                 }
             }
         }
         if is_first {
             if let Some(head) = fields.first_mut() {
-                *head = head.trim_start_matches('\u{feff}');
+                if let Some(rest) = head.strip_prefix('\u{feff}') {
+                    *head = Cow::Owned(rest.to_string());
+                }
             }
         }
         visit(&fields, offset, is_first && opts.header)?;
@@ -308,8 +357,8 @@ fn number(field: &str, decimal: u8) -> Option<f64> {
     if digits.len() > 1 && digits[0] == b'0' && digits[1].is_ascii_digit() {
         return None;
     }
-    // Inteiros longos são identificadores: `f64` juntaria valores diferentes.
-    if digits.len() > 15 && digits.iter().all(u8::is_ascii_digit) {
+    // Inteiros longos ou com `+` são identificadores (chaves, telefones).
+    if digits.iter().all(u8::is_ascii_digit) && (digits.len() > 15 || field.starts_with('+')) {
         return None;
     }
     let value: f64 = if decimal == b',' {

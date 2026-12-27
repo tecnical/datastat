@@ -71,7 +71,7 @@ $raw = Dataset::fromCsv(csv("\"a\t1\n"), ['delimiter' => "\t", 'header' => false
 check($raw->columns() === ['0', '1'], 'sem cabeçalho e sem aspas');
 
 throws(fn () => $ds->describe('nao'), 'coluna inexistente', 'nao');
-throws(fn () => $ds->describe('o'), 'coluna de texto', 'linha 2');
+throws(fn () => $ds->describe('o'), 'coluna de texto', 'line 2');
 throws(fn () => Dataset::fromCsv($basic, ['foo' => 1]), 'opção desconhecida', 'foo');
 throws(fn () => Dataset::fromCsv($basic, ['maxRows' => 0]), 'maxRows zero', 'maxRows');
 throws(fn () => Dataset::fromCsv($basic, ['maxRows' => 2]), 'maxRows excedido', 'maxRows');
@@ -96,6 +96,23 @@ $many = csv("k,v\n" . implode("", array_map(static fn ($i) => "g$i,1\n", range(1
 throws(fn () => Dataset::fromCsv($many)->groupBy("k", "v"), "grupos demais", "maxGroups");
 check(count(Dataset::fromCsv($many, ["maxGroups" => 200_000])->groupBy("k", "v")) === 100_001, "maxGroups maior");
 throws(fn () => Dataset::fromCsv($basic, ["maxGroups" => 0]), "maxGroups zero", "maxGroups");
+
+$sel = Dataset::fromCsv(csv("a,b,c\n1,x,3\n"), ['columns' => ['c', 'a']]);
+check($sel->columns() === ['a', 'c'] && $sel->describe('c')['count'] === 1, 'opção columns');
+throws(fn () => $sel->describe('b'), 'coluna não carregada', 'b');
+throws(fn () => Dataset::fromCsv($basic, ['columns' => ['zz']]), 'columns inexistente', 'zz');
+throws(fn () => Dataset::fromCsv($basic, ['columns' => []]), 'columns vazia', 'columns');
+throws(fn () => Dataset::fromCsv($basic, ['columns' => 'v']), 'columns não array', 'columns');
+throws(fn () => Dataset::fromCsv($basic, ['columns' => [1.5]]), 'columns com float', 'columns');
+$noHeader = Dataset::fromCsv(csv("1,2\n"), ['header' => false, 'columns' => [1]]);
+check($noHeader->columns() === ['1'], 'columns por posição sem cabeçalho');
+
+$latin = csv("cidade,pre\xE7o\nS\xE3o Paulo,2\n");
+$w = Dataset::fromCsv($latin, ['encoding' => 'windows-1252']);
+check($w->columns() === ['cidade', 'preço'] && array_keys($w->groupBy('cidade', 'preço')) === ['São Paulo'], 'windows-1252');
+throws(fn () => Dataset::fromCsv($latin), 'sem encoding', 'encoding');
+throws(fn () => Dataset::fromCsv($basic, ['encoding' => 'latin9']), 'encoding desconhecido', 'encoding');
+throws(fn () => Dataset::fromCsv(csv('')), 'arquivo vazio', 'empty');
 
 $code = 'try { DataStat\Dataset::fromCsv($argv[1]); echo "leu"; } catch (DataStat\Exception $e) { echo "recusou"; }';
 $out = shell_exec(sprintf(

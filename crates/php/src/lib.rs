@@ -1,4 +1,6 @@
-use datastat_core::{Dataset as Data, Error, Options};
+#![cfg_attr(windows, feature(abi_vectorcall))]
+
+use datastat_core::{Dataset as Data, Encoding, Error, Options};
 use ext_php_rs::boxed::ZBox;
 use ext_php_rs::exception::PhpException;
 use ext_php_rs::flags::ClassFlags;
@@ -37,10 +39,10 @@ impl Dataset {
         // A leitura em Rust não passa pelas verificações do PHP.
         let basedir = ExecutorGlobals::get().ini_values().get("open_basedir").cloned().flatten();
         if basedir.is_some_and(|value| !value.is_empty()) {
-            return Err(fail("leitura recusada: open_basedir está ativo"));
+            return Err(fail("reading refused: open_basedir is set"));
         }
         if path.contains("://") {
-            return Err(fail("apenas caminhos de arquivo são aceitos"));
+            return Err(fail("only file paths are accepted"));
         }
         let (options, max_groups) = parse_options(options)?;
         let data = Data::from_path(path.as_ref(), &options).map_err(core_error)?;
@@ -79,7 +81,7 @@ impl Dataset {
         // Montar um array grande demais mata o processo PHP, sem erro tratável.
         if groups.len() > self.max_groups {
             return Err(fail(format!(
-                "{} grupos passam de maxGroups ({})",
+                "{} groups exceed maxGroups ({})",
                 groups.len(),
                 self.max_groups
             )));
@@ -129,15 +131,15 @@ fn parse_options(table: Option<&ZendHashTable>) -> PhpResult<(Options, usize)> {
         let name = key.to_string();
         let byte = || match value.str().map(str::as_bytes) {
             Some([b]) => Ok(*b),
-            _ => Err(fail(format!("opção {name}: esperado um único byte"))),
+            _ => Err(fail(format!("option {name}: expected a single byte"))),
         };
-        let flag = || value.bool().ok_or_else(|| fail(format!("opção {name}: esperado bool")));
+        let flag = || value.bool().ok_or_else(|| fail(format!("option {name}: expected bool")));
         let positive = || {
             value
                 .long()
                 .filter(|n| *n > 0)
                 .map(|n| n as usize)
-                .ok_or_else(|| fail(format!("opção {name}: esperado inteiro maior que zero")))
+                .ok_or_else(|| fail(format!("option {name}: expected a positive integer")))
         };
         match name.as_str() {
             "delimiter" => options.delimiter = byte()?,
@@ -146,16 +148,40 @@ fn parse_options(table: Option<&ZendHashTable>) -> PhpResult<(Options, usize)> {
             "quoting" => options.quoting = flag()?,
             "maxRows" => options.max_rows = positive()?,
             "maxGroups" => max_groups = positive()?,
-            _ => return Err(fail(format!("opção desconhecida: {name}"))),
+            "encoding" => options.encoding = parse_encoding(value.str())?,
+            "columns" => options.columns = Some(parse_columns(value.array())?),
+            _ => return Err(fail(format!("unknown option: {name}"))),
         }
     }
     if !matches!(options.decimal, b'.' | b',') || options.decimal == options.delimiter {
-        return Err(fail("opção decimal: use '.' ou ',', diferente de delimiter"));
+        return Err(fail("option decimal: use '.' or ',', different from delimiter"));
     }
     if matches!(options.delimiter, b'\r' | b'\n' | b'"') {
-        return Err(fail("opção delimiter: caractere não permitido"));
+        return Err(fail("option delimiter: character not allowed"));
     }
     Ok((options, max_groups))
+}
+
+fn parse_encoding(value: Option<&str>) -> PhpResult<Encoding> {
+    match value.map(str::to_ascii_lowercase).as_deref() {
+        Some("utf-8") => Ok(Encoding::Utf8),
+        Some("windows-1252") => Ok(Encoding::Windows1252),
+        _ => Err(fail("option encoding: use 'utf-8' or 'windows-1252'")),
+    }
+}
+
+/// Lista não vazia de nomes; inteiros valem para arquivos sem cabeçalho.
+fn parse_columns(value: Option<&ZendHashTable>) -> PhpResult<Vec<String>> {
+    let invalid = || fail("option columns: expected a non-empty list of column names");
+    let list = value.filter(|list| !list.is_empty()).ok_or_else(invalid)?;
+    list.iter()
+        .map(|(_, item)| {
+            item.string()
+                .filter(|_| item.is_string())
+                .or_else(|| item.long().map(|n| n.to_string()))
+                .ok_or_else(invalid)
+        })
+        .collect()
 }
 
 #[php_module]
