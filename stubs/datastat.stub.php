@@ -80,6 +80,39 @@ final class Dataset
 
     /** Questionnaire analysis over the data already loaded. */
     public function survey(): Survey {}
+
+    /** Regression analysis over the data already loaded. */
+    public function econometrics(): Econometrics {}
+}
+
+final class Econometrics
+{
+    /**
+     * Least squares regression. R: fixest::feols()
+     *
+     * @param list<string|int> $terms column, log(column) or factor(column)
+     * @param list<string|int> $fixedEffects column or a^b
+     * @param array<string, string|int> $reference column => reference level
+     * @return array{coefficients: array<int|string, array{estimate: float, se: ?float, t: ?float, p: ?float}>,
+     *               n: int, r2: ?float, adjR2: ?float, withinR2: ?float, clusters: ?int,
+     *               removed: array{missing: int, singletons: int}, collinear: list<string>}
+     * @throws Exception
+     */
+    public function ols(string $response, array $terms, ?array $fixedEffects = null, ?string $cluster = null,
+                        ?array $reference = null, bool $removeSingletons = true): array {}
+
+    /**
+     * The same regression for each value of a column. R: feols(split = ~column)
+     *
+     * @param list<string|int> $terms
+     * @param list<string|int> $fixedEffects
+     * @param array<string, string|int> $reference
+     * @return array<int|string, array>
+     * @throws Exception
+     */
+    public function olsSplit(string $split, string $response, array $terms, ?array $fixedEffects = null,
+                             ?string $cluster = null, ?array $reference = null,
+                             bool $removeSingletons = true): array {}
 }
 
 final class Survey

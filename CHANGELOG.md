@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.0 - unreleased
+
+- `econometrics()`: `ols` and `olsSplit`, linear regression with categorical variables, fixed effects and clustered standard errors, checked against R's `fixest`.
+
 ## 0.3.0 - 2026-12-27
 
 - `correlationMatrix`: Pearson between several columns.

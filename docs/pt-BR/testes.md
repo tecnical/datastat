@@ -23,13 +23,17 @@ docker compose run --rm pandas sh -c 'python tests/validate/compare.py bench/dat
 
 ## Comparação com o R
 
-O primeiro comando também grava os CSVs usados nos [exemplos de questionários](api.md#questionários-ds-survey). O gabarito vem do `psych`, no serviço `r`.
+O primeiro comando também grava os CSVs usados nos [exemplos de questionários](api.md#questionários-ds-survey). O gabarito vem do `psych` e do `fixest`, no serviço `r`; os comandos de econometria gravam o `panel.csv`.
 
 ```bash
 docker compose run --rm php85 php tests/validate/survey/generate.php bench/data/survey
 docker compose run --rm r Rscript tests/validate/survey/reference.R bench/data/survey
 docker compose run --rm php85 php tests/validate/survey/dump.php bench/data/survey
 docker compose run --rm pandas python tests/validate/survey/compare.py bench/data/survey
+docker compose run --rm php85 php tests/validate/econometrics/generate.php bench/data/econometrics
+docker compose run --rm r Rscript tests/validate/econometrics/reference.R bench/data/econometrics
+docker compose run --rm php85 php tests/validate/econometrics/dump.php bench/data/econometrics
+docker compose run --rm pandas python tests/validate/econometrics/compare.py bench/data/econometrics
 ```
 
 ## Origem dos dados
@@ -38,6 +42,7 @@ docker compose run --rm pandas python tests/validate/survey/compare.py bench/dat
 |---|---|---|---|
 | Sintético (`id, nome, idade, latitude, longitude, quantidade, cidade`) | `php bench/generate.php <linhas> <arquivo>`, semente fixa, nomes inventados | parte deste projeto | benchmark, comparação com pandas |
 | Respostas Likert (`likert.csv`, `uneven.csv`, `small.csv`) | `tests/validate/survey/generate.php`, semente fixa, inventadas | parte deste projeto | comparação com o R, exemplos |
+| Notas de alunos (`panel.csv`) | `tests/validate/econometrics/generate.php`, semente fixa, inventadas | parte deste projeto | comparação com o `fixest`, exemplos |
 | Casos difíceis | gravados por `tests/validate/edge.php` | parte deste projeto | IDs longos, coluna constante, Windows-1252 |
 | GeoNames `allCountries` (13,5 milhões de linhas, 1,7 GB, separado por tabulação, sem cabeçalho) | <https://download.geonames.org/export/dump/allCountries.zip> | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), com crédito ao [GeoNames](https://www.geonames.org) | arquivo real grande |
 

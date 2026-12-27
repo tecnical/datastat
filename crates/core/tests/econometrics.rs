@@ -320,3 +320,11 @@ fn split_respects_max_groups() {
     let ds = csv("s,x,y\na,1,2\nb,2,4\n");
     assert!(matches!(ds.ols_split("s", &model("y", &["x"]), 1), Err(Error::Columns { message }) if message.contains("maxGroups")));
 }
+
+#[test]
+fn collinear_up_to_rounding_is_dropped() {
+    // x * 60 não é exato em binário; o fixest mantém a coluna com erro padrão sem sentido.
+    let ds = csv("x,z,y\n12.3,738.0000000000001,2\n4.1,246,4\n7.7,462,5\n0.3,18,8\n9.9,594,3\n");
+    let fit = ds.ols(&model("y", &["x", "z"])).unwrap();
+    assert_eq!(fit.collinear, ["z"]);
+}

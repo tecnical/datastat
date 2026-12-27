@@ -75,6 +75,47 @@ $survey->polychoricMatrix($items);    // same shape as correlationMatrix
 - In both, an item with no variation throws, naming the column.
 - On the validation data, results match R within 1e-9 (Pearson, alpha) and 5e-4 (polychoric: R's optimizer stops earlier). Polychoric values can differ more for pairs with empty cells and near-perfect association, which the data determine poorly. Unlike `psych`, an answer the model finds impossible is penalised rather than ignored, which matters for strongly skewed, negatively correlated items.
 
+## Econometrics: `$ds->econometrics()`
+
+`econometrics()` returns a `DataStat\Econometrics` over the data already loaded. The examples use the synthetic `panel.csv` (invented student grades), generated as shown in [testing](testing.md#comparison-with-r).
+
+```php
+$eco = DataStat\Dataset::fromCsv('bench/data/econometrics/panel.csv')->econometrics();
+
+$fit = $eco->ols(
+    'aprovado',
+    ['log(renda)', 'horas', 'turno'],
+    fixedEffects: ['escola', 'ano'],
+    cluster: 'bairro',
+);
+$fit['coefficients']['horas'];   // ['estimate' => .., 'se' => .., 't' => .., 'p' => ..]
+
+$eco->olsSplit('rede', 'aprovado', ['horas'], cluster: 'bairro');  // 'privada' => .., 'publica' => ..
+```
+
+`ols(string $response, array $terms, ?array $fixedEffects = null, ?string $cluster = null, ?array $reference = null, bool $removeSingletons = true)`; `olsSplit` takes the column to split by before the same arguments.
+
+| datastat | R (`fixest`) | Python (`pyfixest`) |
+|---|---|---|
+| `ols('y', ['x', 'log(z)'])` | `feols(y ~ x + log(z), d)` | `pf.feols("y ~ x + np.log(z)", df)` |
+| `ols('y', ['factor(ano)'])` | `feols(y ~ factor(ano), d)` | `pf.feols("y ~ C(ano)", df)` |
+| `fixedEffects: ['ano^escola', 'bairro']` | `\| ano^escola + bairro` | `\| ano:escola + bairro` |
+| `cluster: 'escola'` | `vcov = ~escola` | `vcov={"CRV1": "escola"}` |
+| `olsSplit('rede', ...)` | `split = ~rede` | a loop over `df.groupby('rede')` |
+
+The result has `coefficients` (name => `estimate`, `se`, `t`, `p`), `n`, `r2`, `adjR2`, `withinR2` (`null` without fixed effects), `clusters` (`null` without a cluster), `removed` (`missing`, `singletons`) and `collinear` (terms dropped).
+
+- **Terms** are a column, `log(column)` or `factor(column)`. A text column becomes one indicator per level, named column + level (`turnonoite`). There are no interactions between terms.
+- **Reference level:** the first in byte order, which can differ from R with accents or mixed case. `reference: ['turno' => 'tarde']` picks another.
+- **Data must be ready:** there is no filtering or recoding yet. Rows with an empty cell in any used column, or `log` of a value of zero or less, are dropped and counted.
+- **`NA` in the CSV is an error** in a column used by the regression: R's `write.csv` writes it by default. Use `na = ""`.
+- **Fixed effects** may combine columns with `^`. Groups of a single row are removed by default, repeatedly.
+- **Standard errors** are clustered when `cluster` is given (small sample correction as `fixest`'s defaults), `iid` otherwise. `se`, `t` and `p` are `null` when they cannot be computed, for example `t` in a perfect fit.
+- **Collinear terms** are dropped. datastat also drops columns that are collinear up to rounding, which `fixest` may keep with a meaningless standard error.
+- **`olsSplit`:** a group that cannot be estimated is `['error' => message]`; mistakes in the call still throw. The number of groups is limited by `maxGroups`.
+- At most 1,000 coefficients.
+- On the validation data, estimates, standard errors and p-values match `fixest` 0.13.2 within a relative 1e-6.
+
 ## Differences from pandas
 
 - Only an empty cell is missing. pandas also treats `NA`, `NaN`, `null` and others as missing; here they are text.

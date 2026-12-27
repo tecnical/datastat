@@ -41,10 +41,18 @@ Grouped by class, in alphabetical order. The [API page](docs/en/api.md) says how
 | `correlationMatrix($columns)` | Pearson's correlation between every pair of the columns |
 | `describe($column)` | Count, missing, mean, sample standard deviation, minimum, quartiles (linear interpolation) and maximum |
 | `Dataset::fromCsv($path, $options)` | Loads a CSV file and returns a `Dataset` |
+| `econometrics()` | Regression analysis over the loaded data |
 | `groupBy($key, $value)` | Count, sum, mean, minimum and maximum of `$value` for each value of `$key` |
 | `linearRegression($x, $y)` | Simple least squares line `y = slope * x + intercept`, with R² |
 | `rowCount()` | Number of rows loaded |
 | `survey()` | Questionnaire analysis over the loaded data |
+
+### Econometrics: `DataStat\Econometrics`
+
+| Function | What it does |
+|---|---|
+| `ols($response, $terms, ...)` | Linear regression by least squares, with categorical variables, fixed effects and clustered standard errors, matching R's `fixest::feols` |
+| `olsSplit($split, $response, $terms, ...)` | The same regression once for each value of a column |
 
 ### Questionnaires: `DataStat\Survey`
 

@@ -75,6 +75,47 @@ $survey->polychoricMatrix($itens);    // mesmo formato de correlationMatrix
 - Nos dois, um item sem variação lança erro com o nome da coluna.
 - Nos dados de validação, os resultados batem com o R dentro de 1e-9 (Pearson, alpha) e 5e-4 (policórica: o otimizador do R para antes). Na policórica, a diferença pode ser maior em pares com células vazias e associação quase perfeita, que os dados determinam mal. Ao contrário do `psych`, uma resposta que o modelo considera impossível é penalizada em vez de ignorada, o que importa em itens muito assimétricos e negativamente correlacionados.
 
+## Econometria: `$ds->econometrics()`
+
+`econometrics()` devolve um `DataStat\Econometrics` sobre os dados já carregados. Os exemplos usam o `panel.csv` sintético (notas de alunos inventadas), gerado como descrito em [testes](testes.md#comparação-com-o-r).
+
+```php
+$eco = DataStat\Dataset::fromCsv('bench/data/econometrics/panel.csv')->econometrics();
+
+$fit = $eco->ols(
+    'aprovado',
+    ['log(renda)', 'horas', 'turno'],
+    fixedEffects: ['escola', 'ano'],
+    cluster: 'bairro',
+);
+$fit['coefficients']['horas'];   // ['estimate' => .., 'se' => .., 't' => .., 'p' => ..]
+
+$eco->olsSplit('rede', 'aprovado', ['horas'], cluster: 'bairro');  // 'privada' => .., 'publica' => ..
+```
+
+`ols(string $response, array $terms, ?array $fixedEffects = null, ?string $cluster = null, ?array $reference = null, bool $removeSingletons = true)`; `olsSplit` recebe antes a coluna que separa os subgrupos.
+
+| datastat | R (`fixest`) | Python (`pyfixest`) |
+|---|---|---|
+| `ols('y', ['x', 'log(z)'])` | `feols(y ~ x + log(z), d)` | `pf.feols("y ~ x + np.log(z)", df)` |
+| `ols('y', ['factor(ano)'])` | `feols(y ~ factor(ano), d)` | `pf.feols("y ~ C(ano)", df)` |
+| `fixedEffects: ['ano^escola', 'bairro']` | `\| ano^escola + bairro` | `\| ano:escola + bairro` |
+| `cluster: 'escola'` | `vcov = ~escola` | `vcov={"CRV1": "escola"}` |
+| `olsSplit('rede', ...)` | `split = ~rede` | um laço sobre `df.groupby('rede')` |
+
+O resultado tem `coefficients` (nome => `estimate`, `se`, `t`, `p`), `n`, `r2`, `adjR2`, `withinR2` (`null` sem efeito fixo), `clusters` (`null` sem cluster), `removed` (`missing`, `singletons`) e `collinear` (termos descartados).
+
+- **Termos** são uma coluna, `log(coluna)` ou `factor(coluna)`. Uma coluna de texto vira uma indicadora por nível, com o nome coluna + nível (`turnonoite`). Não há interações entre termos.
+- **Referência:** o primeiro nível em ordem de bytes, que pode diferir do R com acentos ou maiúsculas misturadas. `reference: ['turno' => 'tarde']` escolhe outro.
+- **Os dados precisam vir prontos:** ainda não há filtro nem recodificação. Linhas com célula vazia em alguma coluna usada, ou `log` de valor menor ou igual a zero, são descartadas e contadas.
+- **`NA` no CSV é erro** em coluna usada na regressão: o `write.csv` do R grava assim por padrão. Use `na = ""`.
+- **Efeitos fixos** podem combinar colunas com `^`. Grupos de uma linha só são removidos por padrão, repetidamente.
+- **Erros padrão** agrupados quando há `cluster` (correção de amostra pequena dos padrões do `fixest`), `iid` sem ele. `se`, `t` e `p` são `null` quando não podem ser calculados, por exemplo `t` em um ajuste perfeito.
+- **Termos colineares** são descartados. O datastat também descarta colunas colineares a menos de arredondamento, que o `fixest` pode manter com erro padrão sem sentido.
+- **`olsSplit`:** um grupo que não pode ser estimado vem como `['error' => mensagem]`; erros na chamada lançam exceção. O número de grupos é limitado por `maxGroups`.
+- No máximo 1.000 coeficientes.
+- Nos dados de validação, estimativas, erros padrão e valores p batem com o `fixest` 0.13.2 dentro de 1e-6 relativo.
+
 ## Diferenças em relação ao pandas
 
 - Só célula vazia é ausente. O pandas também trata `NA`, `NaN`, `null` e outros como ausentes; aqui são texto.

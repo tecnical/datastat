@@ -41,10 +41,18 @@ Agrupadas por classe, em ordem alfabética. A [página da API](docs/pt-BR/api.md
 | `correlationMatrix($columns)` | Correlação de Pearson entre todos os pares das colunas |
 | `describe($column)` | Contagem, ausentes, média, desvio padrão amostral, mínimo, quartis (interpolação linear) e máximo |
 | `Dataset::fromCsv($path, $options)` | Carrega um arquivo CSV e devolve um `Dataset` |
+| `econometrics()` | Análise de regressão sobre os dados carregados |
 | `groupBy($key, $value)` | Contagem, soma, média, mínimo e máximo de `$value` para cada valor de `$key` |
 | `linearRegression($x, $y)` | Reta de mínimos quadrados simples `y = inclinação * x + intercepto`, com R² |
 | `rowCount()` | Número de linhas carregadas |
 | `survey()` | Análise de questionários sobre os dados carregados |
+
+### Econometria: `DataStat\Econometrics`
+
+| Função | O que faz |
+|---|---|
+| `ols($response, $terms, ...)` | Regressão linear por mínimos quadrados, com variáveis categóricas, efeitos fixos e erros padrão agrupados, com os números do `fixest::feols` do R |
+| `olsSplit($split, $response, $terms, ...)` | A mesma regressão uma vez para cada valor de uma coluna |
 
 ### Questionários: `DataStat\Survey`
 
