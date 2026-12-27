@@ -1,4 +1,4 @@
-use crate::{array_key, check_size, column_list, core_error, matrix_table};
+use crate::{array_key, check_matrix, check_size, column_list, core_error, matrix_table};
 use datastat_core::Dataset as Data;
 use ext_php_rs::boxed::ZBox;
 use ext_php_rs::flags::ClassFlags;
@@ -34,6 +34,7 @@ impl Survey {
         smooth: bool,
     ) -> PhpResult<ZBox<ZendHashTable>> {
         let columns = column_list(columns)?;
+        check_matrix(columns.len(), self.max_groups)?;
         let matrix = self.data.polychoric_matrix(&columns, smooth).map_err(core_error)?;
         matrix_table(&columns, &matrix)
     }

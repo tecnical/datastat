@@ -1,9 +1,11 @@
 # Changelog
 
-## 0.3.0 - unreleased
+## 0.3.0 - 2026-12-27
 
 - `correlationMatrix`: Pearson between several columns.
 - `survey()`: `frequencies`, `cronbachAlpha` and `polychoricMatrix` for Likert questionnaires, checked against R's `psych`.
+- `maxGroups` also caps the number of cells in a matrix.
+- Fix: values so large that the sums overflow give `null` in `correlation` and `linearRegression`, instead of `NAN` or a wrong number.
 
 ## 0.2.0 - 2026-12-27
 

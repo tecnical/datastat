@@ -138,6 +138,11 @@ check(array_keys($m) === ['b', 'a'] && abs($m['a']['b'] - 0.5) < 1e-6, 'policór
 check($poly->polychoricMatrix(['a', 'b'], false)['a']['a'] === 1.0, 'policórica sem suavização');
 throws(fn () => $poly->polychoricMatrix(['a']), 'policórica de uma coluna', 'two');
 
+$wide = Dataset::fromCsv(csv("a,b,c\n1,2,3\n2,1,4\n"), ['maxGroups' => 4]);
+check(count($wide->correlationMatrix(['a', 'b'])) === 2, 'matriz dentro do limite');
+throws(fn () => $wide->correlationMatrix(['a', 'b', 'c']), 'matriz grande demais', 'maxGroups');
+throws(fn () => $wide->survey()->polychoricMatrix(['a', 'b', 'c']), 'policórica grande demais', 'maxGroups');
+
 $latin = csv("cidade,pre\xE7o\nS\xE3o Paulo,2\n");
 $w = Dataset::fromCsv($latin, ['encoding' => 'windows-1252']);
 check($w->columns() === ['cidade', 'preço'] && array_keys($w->groupBy('cidade', 'preço')) === ['São Paulo'], 'windows-1252');

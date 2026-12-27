@@ -21,7 +21,7 @@ df = pd.read_csv('/data/sales.csv', sep=';', decimal=',')
 | `encoding` | `'utf-8'` (or `'windows-1252'`) | `encoding=` (`'cp1252'`) |
 | `quoting` | `true` | `quoting=csv.QUOTE_NONE` when `false` |
 | `maxRows` | `5_000_000` | none. `nrows=` truncates; `maxRows` throws |
-| `maxGroups` | `100_000` | none |
+| `maxGroups` | `100_000` | none. Also caps matrix cells (316 columns by default) |
 
 Without a header, columns are named `"0"`, `"1"`, ... and `columns` accepts those positions: `['columns' => [4, 5]]`. Loaded columns keep the file order.
 
@@ -45,7 +45,7 @@ slope, intercept = np.polyfit(pairs['x'], pairs['y'], 1)
 r2 = pairs['x'].corr(pairs['y']) ** 2
 ```
 
-A value that cannot be computed is `null` (for example `std` with a single value, or a regression when `x` is constant).
+A value that cannot be computed is `null` (for example numbers so large that the sums overflow, `std` with a single value, or a regression when `x` is constant).
 
 ## Questionnaires: `$ds->survey()`
 

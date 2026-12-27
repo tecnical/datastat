@@ -102,6 +102,7 @@ impl Dataset {
 
     pub fn correlation_matrix(&self, columns: &ZendHashTable) -> PhpResult<ZBox<ZendHashTable>> {
         let columns = column_list(columns)?;
+        check_matrix(columns.len(), self.max_groups)?;
         let matrix = self.data.correlation_matrix(&columns).map_err(core_error)?;
         matrix_table(&columns, &matrix)
     }
@@ -151,6 +152,15 @@ fn column_name(item: &Zval) -> Option<String> {
 fn check_size(groups: usize, max_groups: usize) -> PhpResult<()> {
     if groups > max_groups {
         return Err(fail(format!("{groups} groups exceed maxGroups ({max_groups})")));
+    }
+    Ok(())
+}
+
+/// A mesma proteção de `check_size` para matrizes, antes de calcular: conta as células.
+fn check_matrix(columns: usize, max_groups: usize) -> PhpResult<()> {
+    let cells = columns.saturating_mul(columns);
+    if cells > max_groups {
+        return Err(fail(format!("{cells} matrix cells exceed maxGroups ({max_groups})")));
     }
     Ok(())
 }

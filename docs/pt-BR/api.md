@@ -21,7 +21,7 @@ df = pd.read_csv('/data/vendas.csv', sep=';', decimal=',')
 | `encoding` | `'utf-8'` (ou `'windows-1252'`) | `encoding=` (`'cp1252'`) |
 | `quoting` | `true` | `quoting=csv.QUOTE_NONE` quando `false` |
 | `maxRows` | `5_000_000` | não há. `nrows=` corta; `maxRows` lança erro |
-| `maxGroups` | `100_000` | não há |
+| `maxGroups` | `100_000` | não há. Também limita as células das matrizes (316 colunas no padrão) |
 
 Sem cabeçalho, as colunas se chamam `"0"`, `"1"`, ... e `columns` aceita essas posições: `['columns' => [4, 5]]`. As colunas carregadas mantêm a ordem do arquivo.
 
@@ -45,7 +45,7 @@ slope, intercept = np.polyfit(pares['x'], pares['y'], 1)
 r2 = pares['x'].corr(pares['y']) ** 2
 ```
 
-Um valor que não pode ser calculado é `null` (por exemplo, `std` com um único valor, ou a regressão quando `x` é constante).
+Um valor que não pode ser calculado é `null` (por exemplo, números tão grandes que as somas estouram, `std` com um único valor, ou a regressão quando `x` é constante).
 
 ## Questionários: `$ds->survey()`
 

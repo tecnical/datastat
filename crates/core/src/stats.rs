@@ -188,6 +188,8 @@ impl Dataset {
         if !y_varies {
             (syy, sxy) = (0.0, 0.0);
         }
+        // Somas que estouram o f64 não dão resultado: sem pares, todos devolvem vazio.
+        let n = if [mean_x, mean_y, sxx, syy, sxy].iter().all(|v| v.is_finite()) { n } else { 0 };
         Ok(Pairs { n, mean_x, mean_y, sxx, syy, sxy })
     }
 
@@ -238,7 +240,7 @@ impl Dataset {
         Ok(Regression {
             slope,
             intercept: slope.map(|s| p.mean_y - s * p.mean_x),
-            r2: slope.filter(|_| p.syy > 0.0).map(|_| p.sxy * p.sxy / (p.sxx * p.syy)),
+            r2: slope.filter(|_| p.syy > 0.0).map(|_| (p.sxy / p.sxx) * (p.sxy / p.syy)),
         })
     }
 }

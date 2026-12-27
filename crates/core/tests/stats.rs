@@ -137,3 +137,20 @@ fn matrix_needs_two_distinct_columns() {
         assert!(matches!(result, Err(Error::Columns { .. })), "{columns:?}: {result:?}");
     }
 }
+
+#[test]
+fn overflowing_values_give_no_result() {
+    // x estoura a soma dos quadrados: sem guarda sairia NaN (contra x) ou 0 (contra y).
+    let ds = load("x,y\n1e200,1\n2e200,2\n3e200,4\n", Options::default()).unwrap();
+    assert_eq!(ds.correlation("x", "x").unwrap(), None);
+    assert_eq!(ds.correlation("x", "y").unwrap(), None);
+    let r = ds.linear_regression("y", "x").unwrap();
+    assert_eq!((r.slope, r.intercept, r.r2), (None, None, None));
+}
+
+#[test]
+fn large_but_representable_values_keep_r2() {
+    // sxx * syy estoura, mas cada soma cabe em um f64.
+    let ds = load("x,y\n1e100,1e100\n2e100,2e100\n3e100,3e100\n", Options::default()).unwrap();
+    close(ds.linear_regression("x", "y").unwrap().r2, 1.0);
+}
