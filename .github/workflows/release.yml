@@ -17,7 +17,7 @@ jobs:
         runner: [ubuntu-24.04, ubuntu-24.04-arm]
     runs-on: ${{ matrix.runner }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Build
         run: |
           if [ "${{ matrix.libc }}" = musl ]; then
@@ -38,7 +38,7 @@ jobs:
           arch=$(uname -m); [ "$arch" = aarch64 ] && arch=arm64
           cp LICENSE dist/
           cd dist && zip "php_datastat-${version}_php${{ matrix.php }}-${arch}-linux-${{ matrix.libc }}-nts.zip" datastat.so LICENSE
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: linux-${{ matrix.php }}-${{ matrix.libc }}-${{ matrix.runner }}
           path: dist/*.zip
@@ -51,7 +51,7 @@ jobs:
         runner: [macos-latest, macos-15-intel]
     runs-on: ${{ matrix.runner }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: shivammathur/setup-php@v2
         with:
           php-version: ${{ matrix.php }}
@@ -69,7 +69,7 @@ jobs:
           arch=$(uname -m)
           cp LICENSE dist/
           cd dist && zip "php_datastat-${version}_php${{ matrix.php }}-${arch}-darwin-bsdlibc-nts.zip" datastat.so LICENSE
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: macos-${{ matrix.php }}-${{ matrix.runner }}
           path: dist/*.zip
@@ -82,7 +82,7 @@ jobs:
         ts: [nts, ts]
     runs-on: windows-2022
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: shivammathur/setup-php@v2
         with:
           php-version: ${{ matrix.php }}
@@ -110,7 +110,7 @@ jobs:
           Copy-Item LICENSE dist\
           Compress-Archive -Path dist\* -DestinationPath "$name.zip"
           Move-Item "$name.zip" dist\
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: windows-${{ matrix.php }}-${{ matrix.ts }}
           path: dist/*.zip
@@ -122,7 +122,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           path: dist
           merge-multiple: true

@@ -12,7 +12,7 @@ jobs:
       matrix:
         php: ["8.4", "8.5"]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Testes do core
         run: docker build --build-arg PHP_IMAGE=php:${{ matrix.php }}-cli-alpine --target test .
       - name: Extensão
