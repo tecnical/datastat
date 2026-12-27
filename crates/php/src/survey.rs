@@ -1,4 +1,4 @@
-use crate::{array_key, check_size, column_list, core_error};
+use crate::{array_key, check_size, column_list, core_error, matrix_table};
 use datastat_core::Dataset as Data;
 use ext_php_rs::boxed::ZBox;
 use ext_php_rs::flags::ClassFlags;
@@ -25,6 +25,17 @@ impl Survey {
             out.insert(array_key(&answer), count)?;
         }
         Ok(out)
+    }
+
+    #[php(defaults(smooth = true), optional = smooth)]
+    pub fn polychoric_matrix(
+        &self,
+        columns: &ZendHashTable,
+        smooth: bool,
+    ) -> PhpResult<ZBox<ZendHashTable>> {
+        let columns = column_list(columns)?;
+        let matrix = self.data.polychoric_matrix(&columns, smooth).map_err(core_error)?;
+        matrix_table(&columns, &matrix)
     }
 
     pub fn cronbach_alpha(&self, columns: &ZendHashTable) -> PhpResult<Option<f64>> {

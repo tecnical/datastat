@@ -132,6 +132,12 @@ try {
 }
 check((new ReflectionClass(DataStat\Survey::class))->isFinal(), 'Survey final');
 
+$poly = Dataset::fromCsv(csv("a,b\n1,1\n1,1\n1,2\n2,1\n2,2\n2,2\n"))->survey();
+$m = $poly->polychoricMatrix(['b', 'a']);
+check(array_keys($m) === ['b', 'a'] && abs($m['a']['b'] - 0.5) < 1e-6, 'policórica');
+check($poly->polychoricMatrix(['a', 'b'], false)['a']['a'] === 1.0, 'policórica sem suavização');
+throws(fn () => $poly->polychoricMatrix(['a']), 'policórica de uma coluna', 'two');
+
 $latin = csv("cidade,pre\xE7o\nS\xE3o Paulo,2\n");
 $w = Dataset::fromCsv($latin, ['encoding' => 'windows-1252']);
 check($w->columns() === ['cidade', 'preço'] && array_keys($w->groupBy('cidade', 'preço')) === ['São Paulo'], 'windows-1252');

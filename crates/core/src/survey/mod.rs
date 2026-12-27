@@ -1,5 +1,6 @@
 //! Análise de questionários.
 
+mod polychoric;
 mod reliability;
 
 use crate::load::{Column, Dataset, Error, MISSING};
