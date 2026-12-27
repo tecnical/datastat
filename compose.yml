@@ -38,3 +38,24 @@ services:
     working_dir: /app
     volumes:
       - .:/app
+
+  # Comparação de desempenho (bench/compare/run.sh).
+  bench-data:
+    image: datastat:8.5
+    working_dir: /app
+    volumes:
+      - .:/app
+      - bench:/data
+
+  python:
+    build:
+      context: bench/compare
+      dockerfile: python.Dockerfile
+    image: datastat:python-bench
+    working_dir: /app
+    volumes:
+      - .:/app
+
+volumes:
+  bench:
+    name: datastat_bench
