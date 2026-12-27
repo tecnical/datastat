@@ -2,41 +2,84 @@
 
 Extensão PHP escrita em Rust para analisar arquivos CSV direto no PHP, sem microsserviço auxiliar.
 
-> **Estado: fase de design.** Ainda não há código. A API abaixo é a planejada e pode mudar.
+[English](README.en.md)
 
-## Por quê
+> **Estado: versão 0.1, experimental.** A API pode mudar.
 
-Analisar um arquivo grande em PHP puro pode consumir muita memória, e a saída comum é criar um serviço em Python. A ideia é o Rust ler o CSV, guardar as colunas e fazer os cálculos, sem montar arrays PHP com todas as linhas. O ganho ainda não foi medido; o benchmark será publicado, qualquer que seja o resultado.
+## Instalação
 
-## API planejada
+Requer Docker. Alvo: PHP 8.4 e 8.5 (NTS), Alpine, Linux amd64.
+
+```bash
+git clone https://github.com/tecnical/datastat.git
+cd datastat
+docker build --build-arg PHP_IMAGE=php:8.5-cli-alpine -t meu-php-datastat .
+```
+
+`PHP_IMAGE` aceita outra imagem PHP baseada em Alpine.
+
+## Exemplo
+
+```bash
+docker run --rm -v "$PWD:/app" meu-php-datastat sh -c '
+  php bench/generate.php 100000 /tmp/dados.csv &&
+  php -r '\''
+    $ds = DataStat\Dataset::fromCsv("/tmp/dados.csv");
+    echo $ds->rowCount(), PHP_EOL;
+    print_r($ds->describe("quantidade"));
+    print_r($ds->groupBy("cidade", "quantidade"));
+  '\''
+'
+```
+
+## API
 
 ```php
 $ds = DataStat\Dataset::fromCsv('/data/vendas.csv', [
-    'delimiter' => ';',
-    'decimal'   => ',',
-    'header'    => true,
+    'delimiter' => ';',   // padrão ','
+    'decimal'   => ',',   // padrão '.'
+    'header'    => true,  // sem cabeçalho, as colunas são "0", "1", ...
+    'quoting'   => true,  // false para arquivos sem aspas, como o GeoNames
     'maxRows'   => 5_000_000,
 ]);
 
 $ds->rowCount();
 $ds->columns();
 $ds->describe('valor');                // count, missing, mean, std, min, q1, median, q3, max
-$ds->groupBy('loja', 'valor');         // count, sum, mean, min, max
-$ds->correlation('preco', 'qtd');
+$ds->groupBy('loja', 'valor');         // por loja: count, sum, mean, min, max
+$ds->correlation('preco', 'qtd');      // float ou null
 $ds->linearRegression('preco', 'qtd'); // slope, intercept, r2
 ```
 
-## Alvo
+Erros lançam `DataStat\Exception`.
 
-PHP 8.4 e 8.5 (NTS), Linux amd64, em Docker.
+## Comportamento
 
-## Fora do escopo da v0.1
+- Somente UTF-8. CSV em Windows-1252 (comum no Excel) gera erro com o número da linha.
+- Uma coluna é numérica quando todos os valores preenchidos são números. Valores com zero à esquerda (`007`) são texto. Separador de milhar não é aceito.
+- Célula vazia é valor ausente.
+- `std` é amostral e os quartis usam interpolação linear, como no pandas.
 
-DataFrame completo (veja [polars-php](https://packagist.org/packages/pjpawel/polars-php)), machine learning, gráficos, Windows nativo.
+## Limites e segurança
 
-## Documentação
+- A memória usada pelo Rust **não conta no `memory_limit`** do PHP. Use `maxRows` e o limite do contêiner.
+- Todas as colunas são carregadas; arquivos largos consomem muita memória.
+- Com `open_basedir` ativo, a leitura é recusada.
+- Nunca passe para `fromCsv` um caminho vindo diretamente do usuário.
 
-- [Design v0.1](docs/superpowers/specs/2026-12-27-extensao-analise-dados-design.md)
+## Desempenho
+
+Em 1 milhão de linhas: 9x menos memória e 3,6x mais rápido que PHP carregando arrays. PHP em streaming gasta menos memória que o datastat. Números e método em [bench/RESULTS.md](bench/RESULTS.md).
+
+## Desenvolvimento
+
+```bash
+docker build --target test .                             # testes em Rust
+docker compose build
+docker compose run --rm php85 php tests/extension.php    # testes em PHP
+```
+
+[Design](docs/superpowers/specs/2026-12-27-extensao-analise-dados-design.md)
 
 ## Licença
 
