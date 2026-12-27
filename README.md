@@ -28,6 +28,20 @@ $answers->survey()->polychoricMatrix(['q1', 'q2', 'q3']);
 
 datastat is a native PHP extension (`.so` on Linux and macOS, `.dll` on Windows). PHP loads it at startup, like `mbstring` or `gd`. Rust reads the CSV, keeps the columns in its own memory and does the math; only the results become PHP values. There is no server, no Python and no Composer autoloading involved.
 
+## Methods
+
+| Method | What it computes |
+|---|---|
+| `describe` | Count, missing, mean, sample standard deviation, minimum, quartiles (linear interpolation) and maximum of a column |
+| `groupBy` | Count, sum, mean, minimum and maximum of a column for each value of another |
+| `correlation`, `correlationMatrix` | Pearson's linear correlation, from -1 to 1, using the rows where both values exist |
+| `linearRegression` | Simple least squares line `y = slope * x + intercept`, with R² |
+| `survey()->frequencies` | How many times each answer appears |
+| `survey()->cronbachAlpha` | Internal consistency of a scale: how much its items vary together (raw alpha) |
+| `survey()->polychoricMatrix` | Correlation between ordinal items, such as Likert answers, assuming each one cuts a normally distributed trait into categories; estimated by maximum likelihood |
+
+The [API page](docs/en/api.md) says how each method treats empty cells and degenerate cases.
+
 ## Documentation
 
 | | |
