@@ -3,6 +3,7 @@
 mod absorb;
 mod design;
 mod solve;
+mod vcov;
 
 use crate::load::{Dataset, Error};
 use design::{fail, Regressor};
@@ -72,7 +73,8 @@ fn fit(data: &Dataset, model: &Model, mut used: Vec<bool>) -> Result<Fit, Error>
     }
     let effect_columns: Vec<&str> =
         model.fixed_effects.iter().flat_map(|e| e.split('^')).map(str::trim).collect();
-    for column in terms.iter().chain([&response]).map(|t| t.column).chain(effect_columns.iter().copied()) {
+    let grouping = effect_columns.iter().copied().chain(model.cluster.as_deref());
+    for column in terms.iter().chain([&response]).map(|t| t.column).chain(grouping) {
         design::reject_na(data, column, &used)?;
     }
     for (column, _) in &model.reference {
@@ -94,6 +96,9 @@ fn fit(data: &Dataset, model: &Model, mut used: Vec<bool>) -> Result<Fit, Error>
     }
     for &column in &effect_columns {
         design::require(&mut used, data, &design::parse(column))?;
+    }
+    if let Some(cluster) = &model.cluster {
+        design::require(&mut used, data, &design::parse(cluster))?;
     }
     let mut rows: Vec<usize> = (0..used.len()).filter(|&i| used[i]).collect();
     let missing = candidates - rows.len();
@@ -159,23 +164,38 @@ fn fit(data: &Dataset, model: &Model, mut used: Vec<bool>) -> Result<Fit, Error>
     if n <= parameters {
         return Err(fail(format!("{n} observations are not enough for {parameters} parameters")));
     }
-    let mut ssr = dot(&solution.residuals, &solution.residuals);
+    let mut residuals = solution.residuals.clone();
+    let mut ssr = dot(&residuals, &residuals);
     if ssr <= PERFECT_FIT * y_squares {
         ssr = 0.0;
+        residuals.fill(0.0);
     }
     let r2 = (tss > 0.0).then(|| 1.0 - ssr / tss);
     let freedom = (n - parameters) as f64;
     let adj_r2 = r2.map(|r2| 1.0 - (1.0 - r2) * (n - 1) as f64 / freedom);
 
-    let student = StudentsT::new(0.0, 1.0, freedom).map_err(|e| fail(e.to_string()))?;
-    let sigma2 = ssr / freedom;
+    let (variances, clusters): (Vec<f64>, Option<usize>) = match &model.cluster {
+        Some(cluster) => {
+            let v = vcov::clustered(data, model, cluster, &rows, &effects, &solution, &residuals)?;
+            (v.variances, Some(v.groups))
+        }
+        None => {
+            let sigma2 = ssr / freedom;
+            let variances = (0..solution.kept.len())
+                .map(|at| sigma2 * solution.r_inverse.row(at).iter().map(|v| v * v).sum::<f64>())
+                .collect();
+            (variances, None)
+        }
+    };
+    let degrees = clusters.map_or(freedom, |groups| (groups - 1) as f64);
+    let student = StudentsT::new(0.0, 1.0, degrees).map_err(|e| fail(e.to_string()))?;
     let coefficients = solution
         .kept
         .iter()
-        .enumerate()
-        .map(|(at, &column)| {
-            let variance = sigma2 * solution.r_inverse.row(at).iter().map(|v| v * v).sum::<f64>();
-            coefficient(names[column].clone(), solution.beta[at], variance, &student)
+        .zip(&solution.beta)
+        .zip(variances)
+        .map(|((&column, &beta), variance)| {
+            coefficient(names[column].clone(), beta, variance, &student)
         })
         .collect();
     let within_tss = dot(&within, &within);
@@ -192,7 +212,7 @@ fn fit(data: &Dataset, model: &Model, mut used: Vec<bool>) -> Result<Fit, Error>
         r2,
         adj_r2,
         within_r2,
-        clusters: None,
+        clusters,
         missing,
         singletons,
         collinear,

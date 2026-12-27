@@ -7,7 +7,6 @@ pub(super) struct Solution {
     /// Índices das colunas mantidas.
     pub kept: Vec<usize>,
     /// Base ortonormal das colunas mantidas.
-    #[allow(dead_code)]
     pub q: Vec<Vec<f64>>,
     /// Inversa do fator triangular: `(X'X)^-1 = r_inverse * r_inverse'`.
     pub r_inverse: DMatrix<f64>,

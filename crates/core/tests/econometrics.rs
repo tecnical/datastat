@@ -242,3 +242,41 @@ fn fixed_effect_also_as_term_is_collinear() {
 fn all_singletons() {
     refused(csv("id,x,y\n1,1,2\n2,2,4\n3,3,5\n").ols(&with_effects(model("y", &["x"]), &["id"])), "observations");
 }
+
+fn clustered(mut m: Model, column: &str) -> Model {
+    m.cluster = Some(column.into());
+    m
+}
+
+#[test]
+fn cluster_simple() {
+    let fit = csv(A).ols(&clustered(model("y", &["x"]), "c")).unwrap();
+    assert_eq!(fit.clusters, Some(2));
+    close(coefficient(&fit, "(Intercept)").se.unwrap(), 0.489897948556694);
+    let x = coefficient(&fit, "x");
+    close(x.se.unwrap(), 0.122474487143001);
+    close(x.t.unwrap(), 15.5134350371401);
+    close(x.p.unwrap(), 0.0409799775330858);
+}
+
+#[test]
+fn cluster_nested_fixed_effect() {
+    let m = clustered(with_effects(model("y", &["x"]), &["id"]), "id");
+    let fit = csv(B).ols(&m).unwrap();
+    let x = coefficient(&fit, "x");
+    close(x.se.unwrap(), 0.195959179422654);
+    close(x.p.unwrap(), 0.0775833031990963);
+}
+
+#[test]
+fn cluster_rows_missing() {
+    let ds = csv("x,y,c\n1,2,a\n2,4,a\n3,5,b\n4,8,b\n5,9,\n");
+    let fit = ds.ols(&clustered(model("y", &["x"]), "c")).unwrap();
+    assert_eq!((fit.n, fit.missing), (4, 1));
+}
+
+#[test]
+fn cluster_single_group() {
+    let ds = csv("x,y,grupo\n1,2,a\n2,4,a\n3,5,a\n");
+    refused(ds.ols(&clustered(model("y", &["x"]), "grupo")), "grupo");
+}
