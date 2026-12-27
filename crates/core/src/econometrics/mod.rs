@@ -1,0 +1,145 @@
+//! Regressão linear com os números do `fixest::feols`.
+
+mod design;
+mod solve;
+
+use crate::load::{Dataset, Error};
+use design::{fail, Regressor};
+use solve::{dot, least_squares};
+use statrs::distribution::{ContinuousCDF, StudentsT};
+use std::collections::HashSet;
+
+/// Uma coluna de texto com milhares de níveis passada como termo não deve consumir a memória.
+const MAX_COEFFICIENTS: usize = 1000;
+/// Soma dos quadrados dos resíduos, relativa à da resposta, que é só arredondamento.
+const PERFECT_FIT: f64 = 1e-24;
+
+/// O que estimar.
+#[derive(Default)]
+pub struct Model {
+    pub response: String,
+    pub terms: Vec<String>,
+    pub fixed_effects: Vec<String>,
+    pub cluster: Option<String>,
+    /// (coluna, nível de referência)
+    pub reference: Vec<(String, String)>,
+    pub remove_singletons: bool,
+}
+
+#[derive(Debug)]
+pub struct Coefficient {
+    pub name: String,
+    pub estimate: f64,
+    pub se: Option<f64>,
+    pub t: Option<f64>,
+    pub p: Option<f64>,
+}
+
+#[derive(Debug)]
+pub struct Fit {
+    pub coefficients: Vec<Coefficient>,
+    pub n: usize,
+    pub r2: Option<f64>,
+    pub adj_r2: Option<f64>,
+    pub within_r2: Option<f64>,
+    pub clusters: Option<usize>,
+    pub missing: usize,
+    pub singletons: usize,
+    pub collinear: Vec<String>,
+}
+
+impl Dataset {
+    pub fn ols(&self, model: &Model) -> Result<Fit, Error> {
+        fit(self, model, vec![true; self.row_count()])
+    }
+}
+
+/// Estima usando só as linhas marcadas em `used`.
+fn fit(data: &Dataset, model: &Model, mut used: Vec<bool>) -> Result<Fit, Error> {
+    if model.terms.is_empty() {
+        return Err(fail("at least one term is required"));
+    }
+    let response = design::parse(&model.response);
+    let terms: Vec<design::Term> = model.terms.iter().map(|t| design::parse(t)).collect();
+    let mut seen = HashSet::from([model.response.as_str()]);
+    if let Some(repeated) = model.terms.iter().find(|t| !seen.insert(t.as_str())) {
+        return Err(fail(format!("repeated term or response used as term: {repeated}")));
+    }
+    // A resposta tem que ser numérica; um termo de texto vira categorias.
+    response.values(data)?;
+
+    let candidates = used.iter().filter(|u| **u).count();
+    for term in terms.iter().chain([&response]) {
+        design::require(&mut used, data, term)?;
+    }
+    let rows: Vec<usize> = (0..used.len()).filter(|&i| used[i]).collect();
+    let missing = candidates - rows.len();
+    let n = rows.len();
+
+    let y_all = response.values(data)?;
+    let y: Vec<f64> = rows.iter().map(|&r| y_all[r]).collect();
+    let mut regressors = vec![Regressor { name: "(Intercept)".into(), values: vec![1.0; n] }];
+    for term in &terms {
+        regressors.extend(design::regressors(data, term, &rows)?);
+        if regressors.len() > MAX_COEFFICIENTS {
+            return Err(fail(format!("more than {MAX_COEFFICIENTS} coefficients")));
+        }
+    }
+    let (names, columns): (Vec<String>, Vec<Vec<f64>>) =
+        regressors.into_iter().map(|r| (r.name, r.values)).unzip();
+    let scales: Vec<f64> = columns.iter().map(|c| dot(c, c)).collect();
+    let y_squares = dot(&y, &y);
+    if !scales.iter().chain([&y_squares]).all(|v| v.is_finite()) {
+        return Err(fail("values too large to be used in a regression"));
+    }
+
+    let solution = least_squares(&columns, &scales, &y);
+    let parameters = solution.kept.len();
+    if n <= parameters {
+        return Err(fail(format!("{n} observations are not enough for {parameters} parameters")));
+    }
+    let mut ssr = dot(&solution.residuals, &solution.residuals);
+    if ssr <= PERFECT_FIT * y_squares {
+        ssr = 0.0;
+    }
+    let mean = y.iter().sum::<f64>() / n as f64;
+    let tss: f64 = y.iter().map(|v| (v - mean) * (v - mean)).sum();
+    let r2 = (tss > 0.0).then(|| 1.0 - ssr / tss);
+    let freedom = (n - parameters) as f64;
+    let adj_r2 = r2.map(|r2| 1.0 - (1.0 - r2) * (n - 1) as f64 / freedom);
+
+    let student = StudentsT::new(0.0, 1.0, freedom).map_err(|e| fail(e.to_string()))?;
+    let sigma2 = ssr / freedom;
+    let coefficients = solution
+        .kept
+        .iter()
+        .enumerate()
+        .map(|(at, &column)| {
+            let variance = sigma2 * solution.r_inverse.row(at).iter().map(|v| v * v).sum::<f64>();
+            coefficient(names[column].clone(), solution.beta[at], variance, &student)
+        })
+        .collect();
+    let collinear = (0..names.len())
+        .filter(|i| !solution.kept.contains(i))
+        .map(|i| names[i].clone())
+        .collect();
+
+    Ok(Fit {
+        coefficients,
+        n,
+        r2,
+        adj_r2,
+        within_r2: None,
+        clusters: None,
+        missing,
+        singletons: 0,
+        collinear,
+    })
+}
+
+fn coefficient(name: String, estimate: f64, variance: f64, student: &StudentsT) -> Coefficient {
+    let se = Some(variance.sqrt()).filter(|s| s.is_finite());
+    let t = se.filter(|s| *s > 0.0).map(|s| estimate / s).filter(|t| t.is_finite());
+    let p = t.map(|t| 2.0 * student.cdf(-t.abs()));
+    Coefficient { name, estimate, se, t, p }
+}

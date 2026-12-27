@@ -1,5 +1,6 @@
 #![cfg_attr(windows, feature(abi_vectorcall))]
 
+mod econometrics;
 mod survey;
 
 use datastat_core::{Dataset as Data, Encoding, Error, Matrix, Options};
@@ -9,6 +10,7 @@ use ext_php_rs::flags::ClassFlags;
 use ext_php_rs::prelude::*;
 use ext_php_rs::types::{ArrayKey, ZendHashTable, Zval};
 use ext_php_rs::zend::{ce, ExecutorGlobals};
+use econometrics::Econometrics;
 use std::sync::Arc;
 use survey::Survey;
 
@@ -105,6 +107,10 @@ impl Dataset {
         check_matrix(columns.len(), self.max_groups)?;
         let matrix = self.data.correlation_matrix(&columns).map_err(core_error)?;
         matrix_table(&columns, &matrix)
+    }
+
+    pub fn econometrics(&self) -> Econometrics {
+        Econometrics { data: Arc::clone(&self.data), max_groups: self.max_groups }
     }
 
     pub fn survey(&self) -> Survey {
@@ -231,5 +237,5 @@ fn parse_columns(value: Option<&ZendHashTable>) -> PhpResult<Vec<String>> {
 
 #[php_module]
 pub fn get_module(module: ModuleBuilder) -> ModuleBuilder {
-    module.class::<DataStatException>().class::<Dataset>().class::<Survey>()
+    module.class::<DataStatException>().class::<Dataset>().class::<Survey>().class::<Econometrics>()
 }

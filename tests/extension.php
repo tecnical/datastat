@@ -143,6 +143,26 @@ check(count($wide->correlationMatrix(['a', 'b'])) === 2, 'matriz dentro do limit
 throws(fn () => $wide->correlationMatrix(['a', 'b', 'c']), 'matriz grande demais', 'maxGroups');
 throws(fn () => $wide->survey()->polychoricMatrix(['a', 'b', 'c']), 'policórica grande demais', 'maxGroups');
 
+$eco = (static function () {
+    $ds = Dataset::fromCsv(csv("x,y,c\n1,2,a\n2,4,a\n3,5,b\n4,8,b\n"));
+    $eco = $ds->econometrics();
+    unset($ds);
+    return $eco;
+})();
+$r = $eco->ols('y', ['x']);
+check(array_keys($r) === ['coefficients', 'n', 'r2', 'adjR2', 'withinR2', 'clusters', 'removed', 'collinear'], 'chaves de ols');
+check(array_keys($r['coefficients']) === ['(Intercept)', 'x'] && array_keys($r['coefficients']['x']) === ['estimate', 'se', 't', 'p'], 'coeficientes');
+check(abs($r['coefficients']['x']['estimate'] - 1.9) < 1e-10 && $r['n'] === 4 && $r['withinR2'] === null, 'valores de ols');
+check($r['removed'] === ['missing' => 0, 'singletons' => 0] && $r['collinear'] === [], 'removidas');
+check($eco->ols(response: 'y', terms: ['x'], fixedEffects: [], cluster: null, reference: [], removeSingletons: false)['n'] === 4, 'argumentos nomeados');
+throws(fn () => $eco->ols('y', ['zz']), 'ols coluna inexistente', 'zz');
+try {
+    new DataStat\Econometrics();
+    check(false, 'Econometrics sem construtor');
+} catch (Throwable) {
+}
+check((new ReflectionClass(DataStat\Econometrics::class))->isFinal(), 'Econometrics final');
+
 $latin = csv("cidade,pre\xE7o\nS\xE3o Paulo,2\n");
 $w = Dataset::fromCsv($latin, ['encoding' => 'windows-1252']);
 check($w->columns() === ['cidade', 'preço'] && array_keys($w->groupBy('cidade', 'preço')) === ['São Paulo'], 'windows-1252');
