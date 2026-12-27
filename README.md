@@ -41,6 +41,7 @@ $ds = DataStat\Dataset::fromCsv('/data/vendas.csv', [
     'header'    => true,  // sem cabeçalho, as colunas são "0", "1", ...
     'quoting'   => true,  // false para arquivos sem aspas, como o GeoNames
     'maxRows'   => 5_000_000,
+    'maxGroups' => 100_000, // limite de grupos em groupBy
 ]);
 
 $ds->rowCount();
@@ -56,20 +57,23 @@ Erros lançam `DataStat\Exception`.
 ## Comportamento
 
 - Somente UTF-8. CSV em Windows-1252 (comum no Excel) gera erro com o número da linha.
-- Uma coluna é numérica quando todos os valores preenchidos são números. Valores com zero à esquerda (`007`) são texto. Separador de milhar não é aceito.
+- Uma coluna é numérica quando todos os valores preenchidos são números. Valores com zero à esquerda (`007`) e inteiros com mais de 15 dígitos (chaves de NF-e, IDs longos) são texto. Separador de milhar não é aceito.
 - Célula vazia é valor ausente.
+- Aspas não fechadas e registros maiores que 16 MiB geram erro.
 - `std` é amostral e os quartis usam interpolação linear, como no pandas.
 
 ## Limites e segurança
 
 - A memória usada pelo Rust **não conta no `memory_limit`** do PHP. Use `maxRows` e o limite do contêiner.
 - Todas as colunas são carregadas; arquivos largos consomem muita memória.
+- `maxRows` limita linhas, não bytes.
+- `groupBy` recusa mais grupos que `maxGroups`. Aumentar muito esse valor pode derrubar o processo PHP por falta de memória.
 - Com `open_basedir` ativo, a leitura é recusada.
 - Nunca passe para `fromCsv` um caminho vindo diretamente do usuário.
 
 ## Desempenho
 
-Em 1 milhão de linhas: 9x menos memória e 3,6x mais rápido que PHP carregando arrays. PHP em streaming gasta menos memória que o datastat. Números e método em [bench/RESULTS.md](bench/RESULTS.md).
+Em 1 milhão de linhas: 9x menos memória e 3,3x mais rápido que PHP carregando arrays. PHP em streaming gasta menos memória que o datastat. Números e método em [bench/RESULTS.md](bench/RESULTS.md).
 
 ## Desenvolvimento
 

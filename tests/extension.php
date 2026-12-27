@@ -92,6 +92,11 @@ check(!(new ReflectionClass(Dataset::class))->isInstantiable() || (static functi
 })(), 'sem construtor público');
 check((new ReflectionClass(Dataset::class))->isFinal(), 'classe final');
 
+$many = csv("k,v\n" . implode("", array_map(static fn ($i) => "g$i,1\n", range(1, 100_001))));
+throws(fn () => Dataset::fromCsv($many)->groupBy("k", "v"), "grupos demais", "maxGroups");
+check(count(Dataset::fromCsv($many, ["maxGroups" => 200_000])->groupBy("k", "v")) === 100_001, "maxGroups maior");
+throws(fn () => Dataset::fromCsv($basic, ["maxGroups" => 0]), "maxGroups zero", "maxGroups");
+
 $code = 'try { DataStat\Dataset::fromCsv($argv[1]); echo "leu"; } catch (DataStat\Exception $e) { echo "recusou"; }';
 $out = shell_exec(sprintf(
     '%s -d open_basedir=/tmp -r %s -- %s',

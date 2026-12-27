@@ -20,11 +20,14 @@ fn core_error(error: Error) -> PhpException {
     fail(error)
 }
 
+const DEFAULT_MAX_GROUPS: usize = 100_000;
+
 #[php_class]
 #[php(name = "DataStat\\Dataset")]
 #[php(flags = ClassFlags::Final)]
 pub struct Dataset {
     data: Data,
+    max_groups: usize,
 }
 
 #[php_impl]
@@ -39,9 +42,9 @@ impl Dataset {
         if path.contains("://") {
             return Err(fail("apenas caminhos de arquivo são aceitos"));
         }
-        let options = parse_options(options)?;
+        let (options, max_groups) = parse_options(options)?;
         let data = Data::from_path(path.as_ref(), &options).map_err(core_error)?;
-        Ok(Dataset { data })
+        Ok(Dataset { data, max_groups })
     }
 
     pub fn row_count(&self) -> usize {
@@ -72,8 +75,17 @@ impl Dataset {
     }
 
     pub fn group_by(&self, key: String, value: String) -> PhpResult<ZBox<ZendHashTable>> {
+        let groups = self.data.group_by(&key, &value).map_err(core_error)?;
+        // Montar um array grande demais mata o processo PHP, sem erro tratável.
+        if groups.len() > self.max_groups {
+            return Err(fail(format!(
+                "{} grupos passam de maxGroups ({})",
+                groups.len(),
+                self.max_groups
+            )));
+        }
         let mut out = ZendHashTable::new();
-        for group in self.data.group_by(&key, &value).map_err(core_error)? {
+        for group in groups {
             let mut item = ZendHashTable::new();
             item.insert("count", group.count)?;
             item.insert("sum", group.sum)?;
@@ -107,10 +119,11 @@ fn array_key(key: &str) -> ArrayKey<'_> {
     }
 }
 
-fn parse_options(table: Option<&ZendHashTable>) -> PhpResult<Options> {
+fn parse_options(table: Option<&ZendHashTable>) -> PhpResult<(Options, usize)> {
     let mut options = Options::default();
+    let mut max_groups = DEFAULT_MAX_GROUPS;
     let Some(table) = table else {
-        return Ok(options);
+        return Ok((options, max_groups));
     };
     for (key, value) in table.iter() {
         let name = key.to_string();
@@ -119,18 +132,20 @@ fn parse_options(table: Option<&ZendHashTable>) -> PhpResult<Options> {
             _ => Err(fail(format!("opção {name}: esperado um único byte"))),
         };
         let flag = || value.bool().ok_or_else(|| fail(format!("opção {name}: esperado bool")));
+        let positive = || {
+            value
+                .long()
+                .filter(|n| *n > 0)
+                .map(|n| n as usize)
+                .ok_or_else(|| fail(format!("opção {name}: esperado inteiro maior que zero")))
+        };
         match name.as_str() {
             "delimiter" => options.delimiter = byte()?,
             "decimal" => options.decimal = byte()?,
             "header" => options.header = flag()?,
             "quoting" => options.quoting = flag()?,
-            "maxRows" => {
-                options.max_rows = value
-                    .long()
-                    .filter(|n| *n > 0)
-                    .ok_or_else(|| fail("opção maxRows: esperado inteiro maior que zero"))?
-                    as usize;
-            }
+            "maxRows" => options.max_rows = positive()?,
+            "maxGroups" => max_groups = positive()?,
             _ => return Err(fail(format!("opção desconhecida: {name}"))),
         }
     }
@@ -140,7 +155,7 @@ fn parse_options(table: Option<&ZendHashTable>) -> PhpResult<Options> {
     if matches!(options.delimiter, b'\r' | b'\n' | b'"') {
         return Err(fail("opção delimiter: caractere não permitido"));
     }
-    Ok(options)
+    Ok((options, max_groups))
 }
 
 #[php_module]

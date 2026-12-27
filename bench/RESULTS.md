@@ -8,27 +8,27 @@ Tarefa: estatísticas de `quantidade` e agrupamento por `cidade`, em um CSV sint
 
 | Linhas | Versão | Tempo (s) | Pico de memória (MB) |
 |---|---|---|---|
-| 100 mil | PHP com arrays | 0,26 | 94 |
-| 100 mil | PHP em streaming | 0,16 | 25 |
-| 100 mil | datastat | 0,08 | 30 |
-| 1 milhão | PHP com arrays | 1,92 | 696 |
-| 1 milhão | PHP em streaming | 1,31 | 25 |
-| 1 milhão | datastat | 0,53 | 78 |
-| 10 milhões | PHP com arrays | 41,92 | 6865 |
-| 10 milhões | PHP em streaming | 13,66 | 25 |
-| 10 milhões | datastat | 5,63 | 558 |
+| 100 mil | PHP com arrays | 0,19 | 94 |
+| 100 mil | PHP em streaming | 0,13 | 25 |
+| 100 mil | datastat | 0,07 | 30 |
+| 1 milhão | PHP com arrays | 1,84 | 696 |
+| 1 milhão | PHP em streaming | 1,22 | 25 |
+| 1 milhão | datastat | 0,55 | 78 |
+| 10 milhões | PHP com arrays | 36,45 | 6865 |
+| 10 milhões | PHP em streaming | 13,11 | 25 |
+| 10 milhões | datastat | 6,05 | 558 |
 
 ## Leitura dos números
 
-- **Contra arrays** (1 milhão): 9x menos memória e 3,6x mais rápido. A meta era 5x menos memória ou 3x mais rápido.
-- **Contra streaming:** o datastat é cerca de 2,5x mais rápido, mas **usa mais memória** (78 MB contra 25 MB; 558 MB contra 25 MB em 10 milhões). Se só contagem, soma, média, mínimo e máximo bastam, PHP em streaming é uma boa escolha e não exige extensão. A versão em streaming não calcula quartis.
+- **Contra arrays** (1 milhão): 9x menos memória e 3,3x mais rápido. A meta era 5x menos memória ou 3x mais rápido.
+- **Contra streaming:** o datastat é cerca de 2,2x mais rápido, mas **usa mais memória** (78 MB contra 25 MB; 558 MB contra 25 MB em 10 milhões). Se só contagem, soma, média, mínimo e máximo bastam, PHP em streaming é uma boa escolha e não exige extensão. A versão em streaming não calcula quartis.
 - A versão com arrays guarda as linhas completas, como é comum; guardar só as colunas usadas gastaria menos.
 
 ## GeoNames
 
 `docker compose run --rm php85 sh bench/geonames.sh`
 
-`allCountries.txt`: 13.485.778 linhas, 19 colunas, 1,7 GB. `rowCount()` igual a `wc -l`. Leitura e um `describe` de latitude: **38,9 s e pico de 4,6 GB**.
+`allCountries.txt`: 13.485.778 linhas, 19 colunas, 1,7 GB. `rowCount()` igual a `wc -l`. Leitura e um `describe` de latitude: **42,2 s e pico de 4,6 GB**.
 
 É o limite da v0.1: todas as colunas são carregadas, inclusive textos longos quase sem repetição. Uma opção para escolher colunas é o próximo passo natural.
 

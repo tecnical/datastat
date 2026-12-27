@@ -94,3 +94,12 @@ fn unknown_column() {
     let ds = load("v\n1\n", Options::default()).unwrap();
     assert!(matches!(ds.describe("nao"), Err(Error::UnknownColumn(c)) if c == "nao"));
 }
+
+#[test]
+fn constant_decimal_column_has_no_slope() {
+    let ds = load("x,y\n0.1,1\n0.1,2\n0.1,4\n", Options::default()).unwrap();
+    let r = ds.linear_regression("x", "y").unwrap();
+    assert_eq!((r.slope, r.intercept, r.r2), (None, None, None));
+    assert_eq!(ds.correlation("x", "y").unwrap(), None);
+    assert_eq!(ds.correlation("y", "x").unwrap(), None);
+}

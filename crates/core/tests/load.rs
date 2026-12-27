@@ -105,3 +105,45 @@ fn spaces_around_numbers_are_ignored() {
     let ds = load("a, b\n1, 2\n", Options::default()).unwrap();
     assert_eq!(numbers(&ds, " b"), vec![2.0]);
 }
+
+#[test]
+fn long_integer_codes_stay_text() {
+    let ds = load("id\n9007199254740992\n9007199254740993\n", Options::default()).unwrap();
+    assert_eq!(dict(&ds, "id"), vec!["9007199254740992", "9007199254740993"]);
+    let ds = load("n\n123456789012345\n", Options::default()).unwrap();
+    assert_eq!(numbers(&ds, "n"), vec![123456789012345.0]);
+}
+
+#[test]
+fn line_numbers_with_crlf() {
+    for content in [&b"a,b\r\n1,2\r\n3\r\n"[..], b"a,b\r\n1,2\r\nJo\xe3o,1\r\n"] {
+        let err = load(content, Options::default()).unwrap_err();
+        assert!(matches!(err, Error::Parse { line: 3, .. }), "{err:?}");
+    }
+    let ds = load("v\r\n1\r\nabc\r\n", Options::default()).unwrap();
+    let err = ds.describe("v").unwrap_err();
+    assert!(matches!(err, Error::NotNumeric { line: 3, .. }), "{err:?}");
+}
+
+#[test]
+fn line_numbers_after_blank_lines() {
+    let err = load("a,b\n1,2\n\n\n3\n", Options::default()).unwrap_err();
+    assert!(matches!(err, Error::Parse { line: 5, .. }), "{err:?}");
+}
+
+#[test]
+fn unclosed_quote_is_an_error() {
+    for content in ["v,n\n1,a\n2,\"b\n3,c\n4,d\n", "v\n1\n\"2\n3", "a,b\n1,\""] {
+        let err = load(content, Options::default()).unwrap_err();
+        assert!(matches!(err, Error::Parse { .. }), "{content:?}: {err:?}");
+    }
+    let ds = load("v,n\n1,\"a\nb\"\n2,\"c\"", Options::default()).unwrap();
+    assert_eq!(ds.row_count(), 2);
+}
+
+#[test]
+fn oversized_record_is_an_error() {
+    let content = format!("v\n\"{}", "x\n".repeat(9 * 1024 * 1024));
+    let err = load(content, Options::default()).unwrap_err();
+    assert!(matches!(&err, Error::Parse { line: 2, message } if message.contains("16 MiB")), "{err:?}");
+}

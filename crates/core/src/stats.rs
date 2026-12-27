@@ -160,7 +160,11 @@ impl Dataset {
             xs.iter().copied().zip(ys.iter().copied()).filter(|(a, b)| !a.is_nan() && !b.is_nan())
         };
         let (mut n, mut sum_x, mut sum_y) = (0usize, 0.0, 0.0);
+        let (mut first, mut x_varies, mut y_varies) = (None, false, false);
         for (a, b) in complete() {
+            let (first_a, first_b) = *first.get_or_insert((a, b));
+            x_varies |= a != first_a;
+            y_varies |= b != first_b;
             n += 1;
             sum_x += a;
             sum_y += b;
@@ -172,6 +176,13 @@ impl Dataset {
             sxx += dx * dx;
             syy += dy * dy;
             sxy += dx * dy;
+        }
+        // A média arredondada deixa resíduo em coluna constante; zero tem que ser exato.
+        if !x_varies {
+            (sxx, sxy) = (0.0, 0.0);
+        }
+        if !y_varies {
+            (syy, sxy) = (0.0, 0.0);
         }
         Ok(Pairs { n, mean_x, mean_y, sxx, syy, sxy })
     }

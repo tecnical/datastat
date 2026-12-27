@@ -59,6 +59,7 @@ Regras (decisões propostas):
 - `correlation` e `linearRegression` descartam a linha se um dos dois valores faltar.
 - Passar de `maxRows` gera exceção; o arquivo nunca é truncado em silêncio.
 - BOM UTF-8 é ignorado.
+- Acrescentado após a revisão: inteiros com mais de 15 dígitos são texto; `maxGroups` (padrão 100 000) limita `groupBy`; registro limitado a 16 MiB; opção `quoting`.
 - Casos de borda (chave de grupo ausente, `std` com menos de 2 valores) seguem o pandas.
 - Erros viram `DataStat\Exception`. Um panic do Rust não pode derrubar o processo PHP.
 
