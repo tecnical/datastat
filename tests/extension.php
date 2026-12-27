@@ -163,6 +163,9 @@ try {
 }
 check((new ReflectionClass(DataStat\Econometrics::class))->isFinal(), 'Econometrics final');
 
+$levels = Dataset::fromCsv(csv("g,y\na,1\na,3\nb,4\nb,6\nc,10\nc,12\n"))->econometrics();
+check(array_keys($levels->ols('y', ['g'], reference: ['g' => 'c'])['coefficients']) === ['(Intercept)', 'ga', 'gb'], 'referência');
+
 $latin = csv("cidade,pre\xE7o\nS\xE3o Paulo,2\n");
 $w = Dataset::fromCsv($latin, ['encoding' => 'windows-1252']);
 check($w->columns() === ['cidade', 'preço'] && array_keys($w->groupBy('cidade', 'preço')) === ['São Paulo'], 'windows-1252');

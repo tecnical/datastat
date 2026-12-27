@@ -99,3 +99,83 @@ fn ols_needs_terms() {
 fn ols_too_few_observations() {
     refused(csv("x,y\n1,2\n2,5\n").ols(&model("y", &["x"])), "observations");
 }
+
+const G: &str = "g,y\na,1\na,3\nb,4\nb,6\nc,10\nc,12\n";
+
+fn estimates(fit: &Fit, expected: &[(&str, f64)]) {
+    assert_eq!(names_of(fit), expected.iter().map(|e| e.0).collect::<Vec<_>>());
+    for (name, value) in expected {
+        close(coefficient(fit, name).estimate, *value);
+    }
+}
+
+fn with_reference(mut m: Model, column: &str, level: &str) -> Model {
+    m.reference.push((column.into(), level.into()));
+    m
+}
+
+#[test]
+fn text_becomes_dummies() {
+    let fit = csv(G).ols(&model("y", &["g"])).unwrap();
+    estimates(&fit, &[("(Intercept)", 2.0), ("gb", 3.0), ("gc", 9.0)]);
+}
+
+#[test]
+fn reference_level() {
+    let fit = csv(G).ols(&with_reference(model("y", &["g"]), "g", "c")).unwrap();
+    estimates(&fit, &[("(Intercept)", 11.0), ("ga", -9.0), ("gb", -6.0)]);
+}
+
+#[test]
+fn factor_of_numbers_sorts_by_value() {
+    let ds = csv("n,y\n1,1\n1,3\n2,4\n2,6\n10,10\n10,12\n");
+    let fit = ds.ols(&model("y", &["factor(n)"])).unwrap();
+    estimates(&fit, &[("(Intercept)", 2.0), ("n2", 3.0), ("n10", 9.0)]);
+}
+
+#[test]
+fn reference_unknown_column_or_level() {
+    let ds = csv(G);
+    refused(ds.ols(&with_reference(model("y", &["g"]), "g", "z")), "z");
+    refused(ds.ols(&with_reference(model("y", &["g"]), "h", "a")), "h");
+}
+
+#[test]
+fn na_level_is_an_error() {
+    let ds = csv("x,y\n1,1\nNA,2\n3,5\n4,4\n");
+    for result in [ds.ols(&model("y", &["x"])), ds.ols(&model("y", &["log(x)"])), ds.ols(&model("x", &["y"]))] {
+        match result {
+            Err(Error::Columns { message }) => assert!(message.contains("x") && message.contains("empty"), "{message}"),
+            other => panic!("{other:?}"),
+        }
+    }
+}
+
+#[test]
+fn text_response_and_log_of_text() {
+    let ds = csv(G);
+    for m in [model("g", &["y"]), model("y", &["log(g)"])] {
+        let result = ds.ols(&m);
+        assert!(matches!(&result, Err(Error::NotNumeric { column, .. }) if column == "g"), "{result:?}");
+    }
+}
+
+#[test]
+fn collinear_is_dropped() {
+    let fit = csv("x,z,y\n1,2,2\n2,4,4\n3,6,5\n4,8,8\n").ols(&model("y", &["x", "z"])).unwrap();
+    assert_eq!(fit.collinear, ["z"]);
+    close(coefficient(&fit, "x").estimate, 1.9);
+}
+
+#[test]
+fn single_level_after_missing() {
+    let fit = csv("g,x,y\na,1,2\na,2,4\na,3,5\nb,4,\n").ols(&model("y", &["x", "g"])).unwrap();
+    assert_eq!(names_of(&fit), ["(Intercept)", "x"]);
+    assert_eq!(fit.n, 3);
+}
+
+#[test]
+fn too_many_coefficients() {
+    let rows: String = (0..1100).map(|i| format!("g{i},{i}\n")).collect();
+    refused(csv(&format!("g,y\n{rows}")).ols(&model("y", &["g"])), "1000");
+}

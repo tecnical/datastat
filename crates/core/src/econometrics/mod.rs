@@ -65,6 +65,19 @@ fn fit(data: &Dataset, model: &Model, mut used: Vec<bool>) -> Result<Fit, Error>
     if let Some(repeated) = model.terms.iter().find(|t| !seen.insert(t.as_str())) {
         return Err(fail(format!("repeated term or response used as term: {repeated}")));
     }
+    for term in terms.iter().chain([&response]) {
+        design::reject_na(data, term.column, &used)?;
+    }
+    for (column, _) in &model.reference {
+        let applies = terms
+            .iter()
+            .filter(|t| t.column == column)
+            .map(|t| t.categorical(data))
+            .collect::<Result<Vec<_>, _>>()?;
+        if !applies.contains(&true) {
+            return Err(fail(format!("reference for {column}, which is not a categorical term")));
+        }
+    }
     // A resposta tem que ser numérica; um termo de texto vira categorias.
     response.values(data)?;
 
@@ -80,10 +93,10 @@ fn fit(data: &Dataset, model: &Model, mut used: Vec<bool>) -> Result<Fit, Error>
     let y: Vec<f64> = rows.iter().map(|&r| y_all[r]).collect();
     let mut regressors = vec![Regressor { name: "(Intercept)".into(), values: vec![1.0; n] }];
     for term in &terms {
-        regressors.extend(design::regressors(data, term, &rows)?);
-        if regressors.len() > MAX_COEFFICIENTS {
-            return Err(fail(format!("more than {MAX_COEFFICIENTS} coefficients")));
-        }
+        let reference =
+            model.reference.iter().find(|(c, _)| c == term.column).map(|(_, level)| level.as_str());
+        let room = MAX_COEFFICIENTS.saturating_sub(regressors.len());
+        regressors.extend(design::regressors(data, term, &rows, reference, room)?);
     }
     let (names, columns): (Vec<String>, Vec<Vec<f64>>) =
         regressors.into_iter().map(|r| (r.name, r.values)).unzip();

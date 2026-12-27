@@ -6,6 +6,7 @@ use crate::load::{Column, Dataset, Error};
 pub(super) enum Kind {
     Plain,
     Log,
+    Factor,
 }
 
 /// Um termo como foi escrito (`name`) e a coluna que ele usa.
@@ -20,19 +21,29 @@ pub(super) fn fail(message: impl Into<String>) -> Error {
 }
 
 pub(super) fn parse(text: &str) -> Term<'_> {
-    let (kind, column) = match text.strip_prefix("log(").and_then(|rest| rest.strip_suffix(')')) {
-        Some(column) => (Kind::Log, column.trim()),
-        None => (Kind::Plain, text),
+    let inside = |prefix| text.strip_prefix(prefix).and_then(|rest: &str| rest.strip_suffix(')'));
+    let (kind, column) = if let Some(column) = inside("log(") {
+        (Kind::Log, column.trim())
+    } else if let Some(column) = inside("factor(") {
+        (Kind::Factor, column.trim())
+    } else {
+        (Kind::Plain, text)
     };
     Term { name: text, column, kind }
 }
 
 impl Term<'_> {
+    /// Texto e `factor()` viram uma indicadora por nível.
+    pub fn categorical(&self, data: &Dataset) -> Result<bool, Error> {
+        let text = matches!(data.column(self.column)?, Column::Text { .. });
+        Ok(self.kind == Kind::Factor || (self.kind == Kind::Plain && text))
+    }
+
     /// Valor numérico do termo em cada linha; `NaN` onde não há.
     pub fn values(&self, data: &Dataset) -> Result<Vec<f64>, Error> {
         let values = data.numeric(self.column)?;
         Ok(match self.kind {
-            Kind::Plain => values.to_vec(),
+            Kind::Plain | Kind::Factor => values.to_vec(),
             Kind::Log => values.iter().map(|&v| if v > 0.0 { v.ln() } else { f64::NAN }).collect(),
         })
     }
@@ -41,7 +52,7 @@ impl Term<'_> {
 /// Marca como fora as linhas em que o termo não tem valor.
 pub(super) fn require(used: &mut [bool], data: &Dataset, term: &Term) -> Result<(), Error> {
     match data.column(term.column)? {
-        Column::Text { codes, .. } if term.kind == Kind::Plain => {
+        Column::Text { codes, .. } if term.kind != Kind::Log => {
             used.iter_mut().zip(codes).for_each(|(u, &c)| *u &= c != crate::load::MISSING);
         }
         _ => {
@@ -58,7 +69,91 @@ pub(super) struct Regressor {
     pub values: Vec<f64>,
 }
 
-pub(super) fn regressors(data: &Dataset, term: &Term, rows: &[usize]) -> Result<Vec<Regressor>, Error> {
-    let all = term.values(data)?;
-    Ok(vec![Regressor { name: term.name.to_string(), values: rows.iter().map(|&r| all[r]).collect() }])
+/// Níveis de uma coluna nas linhas pedidas, em ordem (bytes para texto, valor para
+/// número), e o nível de cada linha. As linhas não podem ter célula vazia.
+pub(super) struct Levels {
+    pub labels: Vec<String>,
+    pub codes: Vec<usize>,
+}
+
+pub(super) fn levels(data: &Dataset, column: &str, rows: &[usize]) -> Result<Levels, Error> {
+    match data.column(column)? {
+        Column::Text { codes, dict, .. } => {
+            let mut used = vec![false; dict.len()];
+            rows.iter().for_each(|&r| used[codes[r] as usize] = true);
+            let mut order: Vec<usize> = (0..dict.len()).filter(|&i| used[i]).collect();
+            order.sort_by(|&a, &b| dict[a].cmp(&dict[b]));
+            let mut position = vec![0; dict.len()];
+            order.iter().enumerate().for_each(|(at, &code)| position[code] = at);
+            Ok(Levels {
+                labels: order.iter().map(|&i| dict[i].clone()).collect(),
+                codes: rows.iter().map(|&r| position[codes[r] as usize]).collect(),
+            })
+        }
+        Column::Numeric(values) => {
+            // + 0.0 junta -0 e 0 no mesmo nível.
+            let mut distinct: Vec<f64> = rows.iter().map(|&r| values[r] + 0.0).collect();
+            distinct.sort_unstable_by(f64::total_cmp);
+            distinct.dedup();
+            Ok(Levels {
+                labels: distinct.iter().map(f64::to_string).collect(),
+                codes: rows
+                    .iter()
+                    .map(|&r| distinct.binary_search_by(|d| d.total_cmp(&(values[r] + 0.0))).unwrap())
+                    .collect(),
+            })
+        }
+    }
+}
+
+/// O texto `NA` é um nível como outro qualquer: recusado para não virar categoria em silêncio.
+pub(super) fn reject_na(data: &Dataset, column: &str, used: &[bool]) -> Result<(), Error> {
+    let Column::Text { codes, dict, .. } = data.column(column)? else {
+        return Ok(());
+    };
+    let Some(na) = dict.iter().position(|level| level == "NA") else {
+        return Ok(());
+    };
+    if codes.iter().zip(used).any(|(&code, &u)| u && code as usize == na) {
+        return Err(fail(format!(
+            "column {column} has the text NA: write missing values as empty cells"
+        )));
+    }
+    Ok(())
+}
+
+/// As colunas da matriz que o termo gera. `room` é quantas ainda cabem.
+pub(super) fn regressors(
+    data: &Dataset,
+    term: &Term,
+    rows: &[usize],
+    reference: Option<&str>,
+    room: usize,
+) -> Result<Vec<Regressor>, Error> {
+    let full = || fail(format!("more than {} coefficients", super::MAX_COEFFICIENTS));
+    if !term.categorical(data)? {
+        if room == 0 {
+            return Err(full());
+        }
+        let all = term.values(data)?;
+        let values = rows.iter().map(|&r| all[r]).collect();
+        return Ok(vec![Regressor { name: term.name.to_string(), values }]);
+    }
+    let levels = levels(data, term.column, rows)?;
+    let base = match reference {
+        None => 0,
+        Some(wanted) => levels.labels.iter().position(|l| l == wanted).ok_or_else(|| {
+            fail(format!("reference level {wanted} is not in column {}", term.column))
+        })?,
+    };
+    if levels.labels.len().saturating_sub(1) > room {
+        return Err(full());
+    }
+    Ok((0..levels.labels.len())
+        .filter(|&level| level != base)
+        .map(|level| Regressor {
+            name: format!("{}{}", term.column, levels.labels[level]),
+            values: levels.codes.iter().map(|&c| f64::from(u8::from(c == level))).collect(),
+        })
+        .collect())
 }
