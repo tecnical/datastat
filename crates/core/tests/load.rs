@@ -315,3 +315,24 @@ fn number_fast_path_matches_parse() {
         }
     }
 }
+
+#[test]
+fn record_limit_counts_the_record_itself() {
+    const LIMIT: usize = 16 * 1024 * 1024;
+    // Os preenchimentos mudam onde o registro cai dentro do buffer de leitura.
+    for padding in [0usize, 1, 4095, 8191] {
+        for (size, fits) in [(LIMIT, true), (LIMIT + 1, false)] {
+            // Aspas, conteúdo, aspas e `\n` somam `size` bytes.
+            let content = format!("v\n{}\"{}\"\n", "a\n".repeat(padding), "x".repeat(size - 3));
+            let result = load(content, Options::default());
+            match result {
+                Ok(ds) => assert!(fits && ds.row_count() == padding + 1, "{padding} {size}: loaded"),
+                Err(Error::Parse { line, message }) => assert!(
+                    !fits && line == padding as u64 + 2 && message.contains("16 MiB"),
+                    "{padding} {size}: line {line}: {message}"
+                ),
+                Err(other) => panic!("{padding} {size}: {other:?}"),
+            }
+        }
+    }
+}
