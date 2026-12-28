@@ -75,6 +75,15 @@ pub(crate) fn map<T: Send, R: Send>(
     Ok(results)
 }
 
+/// Como `map`, para trabalho que pode falhar: o erro é o do primeiro item, na ordem.
+pub(crate) fn try_map<T: Send, R: Send>(
+    items: Vec<T>,
+    threads: usize,
+    work: impl Fn(T) -> Result<R, Error> + Sync,
+) -> Result<Vec<R>, Error> {
+    map(items, threads, work)?.into_iter().collect()
+}
+
 /// Threads criadas por `map` nas chamadas feitas pela thread atual. Serve aos testes.
 #[doc(hidden)]
 pub fn spawned_workers() -> usize {
@@ -167,6 +176,35 @@ mod tests {
     use super::*;
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
     use std::time::Duration;
+
+    #[test]
+    fn try_map_stops_after_the_first_failure() {
+        let calls = AtomicUsize::new(0);
+        let result = try_map((0..10).collect(), 1, |i: u32| {
+            calls.fetch_add(1, SeqCst);
+            if i == 2 {
+                Err(Error::Empty)
+            } else {
+                Ok(i)
+            }
+        });
+        assert!(matches!(result, Err(Error::Empty)));
+        assert_eq!(calls.load(SeqCst), 3);
+    }
+
+    #[test]
+    fn try_map_returns_the_first_error_in_item_order() {
+        for _ in 0..50 {
+            let result = try_map((0..16).collect(), 8, |i: usize| {
+                if i % 5 == 3 {
+                    Err(Error::TooManyRows { max: i })
+                } else {
+                    Ok(i)
+                }
+            });
+            assert!(matches!(result, Err(Error::TooManyRows { max: 3 })));
+        }
+    }
 
     #[test]
     fn map_counts_spawned_workers() {

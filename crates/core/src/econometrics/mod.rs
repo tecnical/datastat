@@ -68,6 +68,17 @@ impl Dataset {
     /// A mesma regressão para cada valor de `split`, na ordem de `group_by`.
     /// Um subgrupo que não pode ser estimado traz o erro dele sem derrubar os outros.
     pub fn ols_split(&self, split: &str, model: &Model, max_groups: usize) -> Result<Split, Error> {
+        self.ols_split_within(split, model, max_groups, MAX_VALUES)
+    }
+
+    /// `limit` é o orçamento de valores dos grupos que rodam ao mesmo tempo.
+    fn ols_split_within(
+        &self,
+        split: &str,
+        model: &Model,
+        max_groups: usize,
+        limit: usize,
+    ) -> Result<Split, Error> {
         let mut used = vec![true; self.row_count()];
         check(self, model, &used)?;
         design::reject_na(self, split, &used)?;
@@ -82,7 +93,7 @@ impl Dataset {
         rows.iter().zip(&levels.codes).for_each(|(&row, &group)| members[group].push(row));
         // Os grupos que rodam ao mesmo tempo dividem o limite de valores de uma regressão.
         let width = width(self, model, &rows)?;
-        let budget = Budget::new(MAX_VALUES);
+        let budget = Budget::new(limit);
         let inner = if groups > 1 { 1 } else { self.threads() };
         let fits = threads::map(members, self.threads(), |rows| {
             let _permit = budget.acquire(rows.len().saturating_mul(width));
@@ -368,6 +379,25 @@ mod tests {
         };
         // Resposta, intercepto, x e três dos quatro níveis de c.
         assert_eq!(super::width(&data, &model, &[0, 1, 2, 3]).unwrap(), 6);
+    }
+
+    #[test]
+    fn ols_split_with_a_tiny_budget_is_the_same() {
+        let mut csv = String::from("s,y,x\n");
+        for i in 0..400 {
+            csv += &format!("{},{},{}\n", i % 20, (i * 13) % 17, (i * 37) % 101);
+        }
+        let path = std::env::temp_dir().join(format!("datastat-budget-{}.csv", std::process::id()));
+        std::fs::write(&path, csv).unwrap();
+        let options = crate::load::Options { threads: 4, ..Default::default() };
+        let data = super::Dataset::from_path(&path, &options).unwrap();
+        std::fs::remove_file(&path).unwrap();
+        let model =
+            super::Model { response: "y".into(), terms: vec!["x".into()], ..Default::default() };
+        let expected = format!("{:?}", data.ols_split("s", &model, 100).unwrap());
+        // Todo grupo passa do limite: cada um entra sozinho.
+        let actual = format!("{:?}", data.ols_split_within("s", &model, 100, 1).unwrap());
+        assert_eq!(actual, expected);
     }
 
     #[test]
