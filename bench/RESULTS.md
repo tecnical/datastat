@@ -157,7 +157,7 @@ As tabelas entre linguagens são da v0.4. A carga ficou mais rápida depois (ver
 
 ## Entre versões do datastat
 
-Medido em 2026-12-28, na mesma máquina e com os mesmos arquivos, versões alternadas, mediana de 5 execuções. `ext.php` carrega, descreve uma coluna e agrupa; `load.php` só carrega. Saídas idênticas e mesmo pico de memória em todas as versões. Reproduzir: `sh bench/versions.sh 2bb47d8 0.4.0 HEAD` (`2bb47d8` é a v0.1; os passos intermediários são os commits `41a489d` , `54b53ef` e `6b12e92`).
+Medido em 2026-12-28, na mesma máquina e com os mesmos arquivos, versões alternadas, mediana de 5 execuções. `ext.php` carrega, descreve uma coluna e agrupa; `load.php` só carrega. Saídas idênticas e mesmo pico de memória em todas as versões. Reproduzir: `sh bench/versions.sh 2bb47d8 0.4.0 HEAD` (`2bb47d8` é a v0.1; os passos intermediários são os commits `41a489d`, `54b53ef` e `6b12e92`).
 
 | Script | Linhas | v0.1 | v0.4 | v0.5 |
 |---|---|---|---|---|
