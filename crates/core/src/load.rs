@@ -331,7 +331,7 @@ fn scan(
         match opts.encoding {
             Encoding::Utf8 => {
                 // Valida o registro no lugar e devolve o buffer: nenhuma alocação por linha.
-                let text = match StringRecord::from_byte_record(std::mem::take(&mut record)) {
+                let text = match StringRecord::from_byte_record(record) {
                     Ok(text) => text,
                     Err(_) => {
                         let message = "the file is not valid UTF-8 (try the encoding option)";

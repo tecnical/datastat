@@ -157,7 +157,7 @@ As tabelas entre linguagens são da v0.4. A carga ficou mais rápida depois (ver
 
 ## Entre versões do datastat
 
-Medido em 2026-12-28, na mesma máquina e com os mesmos arquivos, versões alternadas, mediana de 5 execuções. `ext.php` carrega, descreve uma coluna e agrupa; `load.php` só carrega. Saídas idênticas e mesmo pico de memória em todas as versões. Reproduzir: `sh bench/versions.sh 2bb47d8 0.4.0 HEAD` (`2bb47d8` é a v0.1).
+Medido em 2026-12-28, na mesma máquina e com os mesmos arquivos, versões alternadas, mediana de 5 execuções. `ext.php` carrega, descreve uma coluna e agrupa; `load.php` só carrega. Saídas idênticas e mesmo pico de memória em todas as versões. Reproduzir: `sh bench/versions.sh 2bb47d8 0.4.0 HEAD` (`2bb47d8` é a v0.1; os passos intermediários são os commits `41a489d` e `54b53ef`).
 
 | Script | Linhas | v0.1 | v0.4 | v0.5 |
 |---|---|---|---|---|
@@ -170,7 +170,7 @@ Medido em 2026-12-28, na mesma máquina e com os mesmos arquivos, versões alter
 
 Na v0.5 a leitura é cerca de 20% mais rápida que na v0.4 e 14% mais rápida que na v0.1, em 10 milhões de linhas, ainda em um só núcleo. O ganho vem de duas mudanças, medidas uma a uma:
 
-- nenhuma alocação por registro: 5,45 s para 4,57 s (`load.php`);
+- nenhuma alocação por registro em UTF-8: 5,45 s para 4,57 s (`load.php`);
 - conversão de números mais rápida: 4,57 s para 4,38 s.
 
 A lentidão em relação à v0.1 vinha do carregamento, porque `load.php` já a mostrava sozinho. Ela deixou de existir.
