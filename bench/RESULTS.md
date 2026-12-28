@@ -157,21 +157,23 @@ As tabelas entre linguagens são da v0.4. A carga ficou mais rápida depois (ver
 
 ## Entre versões do datastat
 
-Medido em 2026-12-28, na mesma máquina e com os mesmos arquivos, versões alternadas, mediana de 5 execuções. `ext.php` carrega, descreve uma coluna e agrupa; `load.php` só carrega. Saídas idênticas e mesmo pico de memória em todas as versões. Reproduzir: `sh bench/versions.sh 2bb47d8 0.4.0 HEAD` (`2bb47d8` é a v0.1; os passos intermediários são os commits `41a489d` e `54b53ef`).
+Medido em 2026-12-28, na mesma máquina e com os mesmos arquivos, versões alternadas, mediana de 5 execuções. `ext.php` carrega, descreve uma coluna e agrupa; `load.php` só carrega. Saídas idênticas e mesmo pico de memória em todas as versões. Reproduzir: `sh bench/versions.sh 2bb47d8 0.4.0 HEAD` (`2bb47d8` é a v0.1; os passos intermediários são os commits `41a489d` , `54b53ef` e `6b12e92`).
 
 | Script | Linhas | v0.1 | v0.4 | v0.5 |
 |---|---|---|---|---|
-| ext.php | 100 mil | 0,07 s | 0,07 s | 0,06 s |
-| ext.php | 1 milhão | 0,55 s | 0,62 s | 0,47 s |
-| ext.php | 10 milhões | 5,39 s | 5,59 s | 4,48 s |
-| load.php | 100 mil | 0,07 s | 0,07 s | 0,06 s |
-| load.php | 1 milhão | 0,56 s | 0,59 s | 0,45 s |
-| load.php | 10 milhões | 5,12 s | 5,45 s | 4,38 s |
+| ext.php | 100 mil | 0,07 s | 0,07 s | 0,05 s |
+| ext.php | 1 milhão | 0,56 s | 0,60 s | 0,42 s |
+| ext.php | 10 milhões | 5,29 s | 5,71 s | 3,93 s |
+| load.php | 100 mil | 0,07 s | 0,07 s | 0,05 s |
+| load.php | 1 milhão | 0,54 s | 0,57 s | 0,39 s |
+| load.php | 10 milhões | 5,08 s | 5,49 s | 3,74 s |
 
-Na v0.5 a leitura é cerca de 20% mais rápida que na v0.4 e 14% mais rápida que na v0.1, em 10 milhões de linhas, ainda em um só núcleo. O ganho vem de duas mudanças, medidas uma a uma:
+Na v0.5 a leitura é cerca de 32% mais rápida que na v0.4 e 26% mais rápida que na v0.1, em 10 milhões de linhas, ainda em um só núcleo. O ganho vem de duas mudanças, medidas uma a uma (`load.php`, 10 milhões):
 
-- nenhuma alocação por registro em UTF-8: 5,45 s para 4,57 s (`load.php`);
+- nenhuma alocação por registro em UTF-8: 5,45 s para 4,57 s e, ao remover uma que ainda sobrava, 4,38 s para 3,74 s;
 - conversão de números mais rápida: 4,57 s para 4,38 s.
+
+As medidas intermediárias são de rodadas anteriores, no mesmo dia.
 
 A lentidão em relação à v0.1 vinha do carregamento, porque `load.php` já a mostrava sozinho. Ela deixou de existir.
 

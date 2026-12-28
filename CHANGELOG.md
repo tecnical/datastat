@@ -2,7 +2,7 @@
 
 ## 0.5.0 - unreleased
 
-- Loading a CSV is faster: about 20% less time than 0.4.0 on 10 million rows, with the same results and memory use.
+- Loading a CSV is faster: about 30% less time than 0.4.0 on 10 million rows, with the same results and memory use.
 
 ## 0.4.0 - 2026-12-27
 
