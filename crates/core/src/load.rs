@@ -393,17 +393,35 @@ fn number(field: &str, decimal: u8) -> Option<f64> {
     if digits.len() > 1 && digits[0] == b'0' && digits[1].is_ascii_digit() {
         return None;
     }
-    // Inteiros longos ou com `+` são identificadores (chaves, telefones).
-    if digits.iter().all(u8::is_ascii_digit) && (digits.len() > 15 || field.starts_with('+')) {
-        return None;
+    if digits.iter().all(u8::is_ascii_digit) {
+        // Inteiros longos ou com `+` são identificadores (chaves, telefones).
+        if digits.len() > 15 || field.starts_with('+') {
+            return None;
+        }
+        // Inteiro curto: exato em `f64`, sem passar pelo `parse`.
+        if !digits.is_empty() {
+            let value = digits.iter().fold(0u64, |v, &d| v * 10 + u64::from(d - b'0')) as f64;
+            return Some(if field.starts_with('-') { -value } else { value });
+        }
     }
     let value: f64 = if decimal == b',' {
         if field.contains('.') {
             return None;
         }
-        field.replace(',', ".").parse().ok()?
+        parse_comma(field)?
     } else {
         field.parse().ok()?
     };
     value.is_finite().then_some(value)
+}
+
+/// Troca a vírgula por ponto em um buffer na pilha; só campos enormes alocam.
+fn parse_comma(field: &str) -> Option<f64> {
+    let mut buffer = [0u8; 64];
+    let Some(copy) = buffer.get_mut(..field.len()) else {
+        return field.replace(',', ".").parse().ok();
+    };
+    copy.copy_from_slice(field.as_bytes());
+    copy.iter_mut().filter(|b| **b == b',').for_each(|b| *b = b'.');
+    std::str::from_utf8(copy).ok()?.parse().ok()
 }
