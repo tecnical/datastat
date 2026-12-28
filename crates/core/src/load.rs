@@ -1,5 +1,4 @@
-use csv::{ByteRecord, ReaderBuilder};
-use std::borrow::Cow;
+use csv::{ByteRecord, ReaderBuilder, StringRecord};
 use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 use std::fmt;
@@ -110,7 +109,7 @@ impl Dataset {
             if !started {
                 started = true;
                 let all: Vec<String> = if is_header {
-                    fields.iter().map(|s| s.to_string()).collect()
+                    (0..fields.len()).map(|i| fields.get(i).to_string()).collect()
                 } else {
                     (0..fields.len()).map(|i| i.to_string()).collect()
                 };
@@ -140,7 +139,7 @@ impl Dataset {
             }
             rows += 1;
             for (&index, first) in selected.iter().zip(text_offset.iter_mut()) {
-                let field = &fields[index];
+                let field = fields.get(index);
                 if first.is_none() && !field.is_empty() && number(field, opts.decimal).is_none() {
                     *first = Some(offset);
                 }
@@ -176,7 +175,7 @@ impl Dataset {
                 return Err(changed());
             }
             for ((&index, column), codes_by_text) in selected.iter().zip(&mut columns).zip(&mut seen) {
-                let field: &str = &fields[index];
+                let field = fields.get(index);
                 match column {
                     Column::Numeric(values) => values.push(if field.is_empty() {
                         f64::NAN
@@ -280,7 +279,7 @@ impl<R: Read> Read for Limited<'_, R> {
 fn scan(
     mut file: &File,
     opts: &Options,
-    mut visit: impl FnMut(&[Cow<'_, str>], u64, bool) -> Result<(), Error>,
+    mut visit: impl FnMut(&Fields<'_>, u64, bool) -> Result<(), Error>,
 ) -> Result<(), Error> {
     file.seek(SeekFrom::Start(0)).map_err(io_error)?;
     // Uma linha sentinela depois do arquivo: se ela não voltar sozinha, há aspas abertas.
@@ -300,6 +299,7 @@ fn scan(
         .from_reader(source);
     let mut record = ByteRecord::new();
     let mut width = None;
+    let mut decoded: Vec<String> = Vec::new();
     loop {
         let offset = reader.position().byte();
         budget.set(MAX_RECORD);
@@ -327,29 +327,62 @@ fn scan(
             return Err(parse_error(file, offset, message));
         }
         let is_first = offset == 0;
-        let mut fields = Vec::with_capacity(record.len());
-        for bytes in &record {
-            match opts.encoding {
-                Encoding::Utf8 => match std::str::from_utf8(bytes) {
-                    Ok(field) => fields.push(Cow::Borrowed(field)),
+        let is_header = is_first && opts.header;
+        match opts.encoding {
+            Encoding::Utf8 => {
+                // Valida o registro no lugar e devolve o buffer: nenhuma alocação por linha.
+                let text = match StringRecord::from_byte_record(std::mem::take(&mut record)) {
+                    Ok(text) => text,
                     Err(_) => {
                         let message = "the file is not valid UTF-8 (try the encoding option)";
                         return Err(parse_error(file, offset, message.into()));
                     }
-                },
-                Encoding::Windows1252 => {
-                    fields.push(encoding_rs::WINDOWS_1252.decode_without_bom_handling(bytes).0)
+                };
+                visit(&Fields { values: Values::Utf8(&text), is_first }, offset, is_header)?;
+                record = text.into_byte_record();
+            }
+            Encoding::Windows1252 => {
+                decoded.resize_with(record.len(), String::new);
+                for (buffer, bytes) in decoded.iter_mut().zip(&record) {
+                    buffer.clear();
+                    buffer.push_str(&encoding_rs::WINDOWS_1252.decode_without_bom_handling(bytes).0);
                 }
+                visit(&Fields { values: Values::Decoded(&decoded), is_first }, offset, is_header)?;
             }
         }
-        if is_first {
-            if let Some(head) = fields.first_mut() {
-                if let Some(rest) = head.strip_prefix('\u{feff}') {
-                    *head = Cow::Owned(rest.to_string());
-                }
-            }
+    }
+}
+
+enum Values<'a> {
+    Utf8(&'a StringRecord),
+    Decoded(&'a [String]),
+}
+
+/// Os campos de um registro, já como texto.
+struct Fields<'a> {
+    values: Values<'a>,
+    is_first: bool,
+}
+
+impl Fields<'_> {
+    fn len(&self) -> usize {
+        match self.values {
+            Values::Utf8(record) => record.len(),
+            Values::Decoded(fields) => fields.len(),
         }
-        visit(&fields, offset, is_first && opts.header)?;
+    }
+
+    /// O BOM sai só do primeiro campo do primeiro registro.
+    fn get(&self, index: usize) -> &str {
+        let field = match self.values {
+            Values::Utf8(record) => &record[index],
+            Values::Decoded(fields) => &fields[index],
+        };
+        if self.is_first && index == 0 {
+            field.strip_prefix('\u{feff}').unwrap_or(field)
+        } else {
+            field
+        }
     }
 }
 
