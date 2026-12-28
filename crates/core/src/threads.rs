@@ -3,6 +3,7 @@
 use crate::load::Error;
 use std::cell::Cell;
 use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Condvar, Mutex};
 use std::thread;
 
@@ -81,7 +82,20 @@ pub(crate) fn try_map<T: Send, R: Send>(
     threads: usize,
     work: impl Fn(T) -> Result<R, Error> + Sync,
 ) -> Result<Vec<R>, Error> {
-    map(items, threads, work)?.into_iter().collect()
+    // Depois de uma falha, os itens seguintes não mudam o erro: não são calculados.
+    let failed = AtomicUsize::new(usize::MAX);
+    let done = map(items.into_iter().enumerate().collect(), threads, |(at, item)| {
+        if at > failed.load(Ordering::SeqCst) {
+            return None;
+        }
+        let result = work(item);
+        if result.is_err() {
+            failed.fetch_min(at, Ordering::SeqCst);
+        }
+        Some(result)
+    })?;
+    // Um item pulado vem sempre depois de um que falhou.
+    done.into_iter().flatten().collect()
 }
 
 /// Threads criadas por `map` nas chamadas feitas pela thread atual. Serve aos testes.
