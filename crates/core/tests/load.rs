@@ -286,3 +286,32 @@ fn first_text_line_after_quoted_newline() {
     let ds = load("v\r\n1\r\n\r\nabc\r\n", Options::default()).unwrap();
     assert_eq!(first_text_line(&ds, "v"), 4);
 }
+
+#[test]
+fn number_fast_path_matches_parse() {
+    // Inteiros de 1 a 15 dígitos, com e sem sinal, e decimais: o mesmo bit a bit que `parse`.
+    let mut seed = 42u64;
+    let mut next = move || {
+        seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+        seed >> 16
+    };
+    let mut values: Vec<String> = vec!["0".into(), "-0".into(), "999999999999999".into()];
+    for i in 0..10_000u64 {
+        let digits = 1 + (next() % 15) as u32;
+        let whole = next() % 10u64.pow(digits);
+        let sign = if next() % 2 == 0 { "-" } else { "" };
+        values.push(match i % 3 {
+            0 | 1 => format!("{sign}{whole}"),
+            _ => format!("{sign}{whole}.{}", next() % 100_000),
+        });
+    }
+    for decimal in [b'.', b','] {
+        let written: String =
+            values.iter().map(|v| v.replace('.', &(decimal as char).to_string()) + "\n").collect();
+        let opts = Options { delimiter: b';', decimal, ..Options::default() };
+        let ds = load(format!("v\n{written}"), opts).unwrap();
+        for (value, got) in values.iter().zip(numbers(&ds, "v")) {
+            assert_eq!(got.to_bits(), value.parse::<f64>().unwrap().to_bits(), "{value}");
+        }
+    }
+}
