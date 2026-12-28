@@ -49,8 +49,8 @@ docker image rm datastat-analyses:musl datastat-analyses:glibc datastat-analyses
 # em separado: as bibliotecas matemáticas diferem nas últimas casas.
 awk '{ k = $1 " " $2 " " $4; if (k in seen && seen[k] != $6) { print "saída diferente: " k; bad = 1 } seen[k] = $6 }
      END { exit bad }' "$out/runs.log"
-echo "linhas libc threads analise mediana_s"
+echo "linhas libc threads analise mediana_s pico_mb"
 sort -k1,1n -k4,4 -k2,2 -k3,3n -k5,5n "$out/runs.log" | awk '
-    function flush() { if (n) printf "%s %.3f\n", key, t[int((n + 1) / 2)]; n = 0 }
-    { k = $1 " " $2 " " $3 " " $4; if (k != key) { flush(); key = k } t[++n] = $5 }
+    function flush() { if (n) printf "%s %.3f %d\n", key, t[int((n + 1) / 2)], mb; n = 0; mb = 0 }
+    { k = $1 " " $2 " " $3 " " $4; if (k != key) { flush(); key = k } t[++n] = $5; if ($7 > mb) mb = $7 }
     END { flush() }'
