@@ -1,10 +1,14 @@
 //! Threads que nascem e morrem dentro de uma chamada.
 
 use crate::load::Error;
-use std::marker::PhantomData;
+use std::cell::Cell;
 use std::panic::{catch_unwind, AssertUnwindSafe};
-use std::sync::Mutex;
+use std::sync::{Condvar, Mutex};
 use std::thread;
+
+thread_local! {
+    static SPAWNED: Cell<usize> = const { Cell::new(0) };
+}
 
 pub(crate) fn available() -> usize {
     thread::available_parallelism().map_or(1, |n| n.get())
@@ -55,6 +59,7 @@ pub(crate) fn map<T: Send, R: Send>(
                 .filter_map(|_| thread::Builder::new().spawn_scoped(scope, run).ok())
                 .collect()
         };
+        SPAWNED.set(SPAWNED.get() + workers.len());
         let mut panicked = catch_unwind(AssertUnwindSafe(run)).is_err();
         for worker in workers {
             panicked |= worker.join().is_err();
@@ -73,24 +78,44 @@ pub(crate) fn map<T: Send, R: Send>(
 /// Threads criadas por `map` nas chamadas feitas pela thread atual. Serve aos testes.
 #[doc(hidden)]
 pub fn spawned_workers() -> usize {
-    0
+    SPAWNED.get()
 }
 
 /// Teto para a soma dos custos dos trabalhos que rodam ao mesmo tempo.
 pub(crate) struct Budget {
     limit: usize,
+    used: Mutex<usize>,
+    freed: Condvar,
 }
 
-pub(crate) struct Permit<'a>(PhantomData<&'a Budget>);
+/// Parte do orçamento em uso; volta quando sai de escopo, também em panic.
+pub(crate) struct Permit<'a> {
+    budget: &'a Budget,
+    cost: usize,
+}
 
 impl Budget {
     pub fn new(limit: usize) -> Budget {
-        Budget { limit }
+        Budget { limit, used: Mutex::new(0), freed: Condvar::new() }
     }
 
-    pub fn acquire(&self, _cost: usize) -> Permit<'_> {
-        let _ = self.limit;
-        Permit(PhantomData)
+    /// Espera enquanto houver alguém dentro e a soma passar do limite. Um custo maior que o
+    /// limite entra sozinho: nunca é recusado.
+    pub fn acquire(&self, cost: usize) -> Permit<'_> {
+        let mut used = self.used.lock().unwrap_or_else(|e| e.into_inner());
+        while *used > 0 && used.saturating_add(cost) > self.limit {
+            used = self.freed.wait(used).unwrap_or_else(|e| e.into_inner());
+        }
+        *used = used.saturating_add(cost);
+        Permit { budget: self, cost }
+    }
+}
+
+impl Drop for Permit<'_> {
+    fn drop(&mut self) {
+        let mut used = self.budget.used.lock().unwrap_or_else(|e| e.into_inner());
+        *used = used.saturating_sub(self.cost);
+        self.budget.freed.notify_all();
     }
 }
 
