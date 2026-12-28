@@ -62,7 +62,8 @@ pub type Split = Vec<(String, Result<Fit, Error>)>;
 
 impl Dataset {
     pub fn ols(&self, model: &Model) -> Result<Fit, Error> {
-        fit(self, model, vec![true; self.row_count()], self.threads())
+        check(self, model)?;
+        estimate(self, model, (0..self.row_count()).collect(), self.threads())
     }
 
     /// A mesma regressão para cada valor de `split`, na ordem de `group_by`.
@@ -79,11 +80,10 @@ impl Dataset {
         max_groups: usize,
         limit: usize,
     ) -> Result<Split, Error> {
-        let mut used = vec![true; self.row_count()];
-        check(self, model, &used)?;
-        design::reject_na(self, split, &used)?;
-        design::require(&mut used, self, &design::parse_column(split))?;
-        let rows: Vec<usize> = (0..used.len()).filter(|&i| used[i]).collect();
+        check(self, model)?;
+        design::reject_na(self, split)?;
+        let mut rows: Vec<usize> = (0..self.row_count()).collect();
+        design::require(&mut rows, self, &design::parse_column(split))?;
         let levels = design::levels(self, split, &rows)?;
         let groups = levels.labels.len();
         if groups > max_groups {
@@ -97,9 +97,7 @@ impl Dataset {
         let inner = if groups > 1 { 1 } else { self.threads() };
         let fits = threads::map(members, self.threads(), |rows| {
             let _permit = budget.acquire(rows.len().saturating_mul(width));
-            let mut used = vec![false; self.row_count()];
-            rows.iter().for_each(|&row| used[row] = true);
-            fit(self, model, used, inner)
+            estimate(self, model, rows, inner)
         })?;
         Ok(levels.labels.into_iter().zip(fits).collect())
     }
@@ -110,7 +108,7 @@ fn effect_columns(model: &Model) -> Vec<&str> {
 }
 
 /// Erros da chamada em si: valem para o modelo todo, não para um subgrupo.
-fn check(data: &Dataset, model: &Model, used: &[bool]) -> Result<(), Error> {
+fn check(data: &Dataset, model: &Model) -> Result<(), Error> {
     if model.terms.is_empty() {
         return Err(fail("at least one term is required"));
     }
@@ -138,7 +136,7 @@ fn check(data: &Dataset, model: &Model, used: &[bool]) -> Result<(), Error> {
         model.fixed_effects.iter().flat_map(|e| e.split('^')).map(str::trim).collect();
     let grouping = effect_columns.iter().copied().chain(model.cluster.as_deref());
     for column in terms.iter().chain([&response]).map(|t| t.column).chain(grouping) {
-        design::reject_na(data, column, used)?;
+        design::reject_na(data, column)?;
     }
     for (column, _) in &model.reference {
         let applies = terms
@@ -165,28 +163,27 @@ fn check(data: &Dataset, model: &Model, used: &[bool]) -> Result<(), Error> {
     Ok(())
 }
 
-/// Estima usando só as linhas marcadas em `used`.
-fn fit(
+/// Estima com as linhas de `rows`, em ordem crescente; o modelo já passou por `check`.
+/// Nada aqui percorre o arquivo inteiro: `olsSplit` chama uma vez por grupo.
+fn estimate(
     data: &Dataset,
     model: &Model,
-    mut used: Vec<bool>,
+    mut rows: Vec<usize>,
     threads: usize,
 ) -> Result<Fit, Error> {
-    check(data, model, &used)?;
     let response = design::parse(&model.response);
     let terms: Vec<design::Term> = model.terms.iter().map(|t| design::parse(t)).collect();
     let effect_columns = effect_columns(model);
-    let candidates = used.iter().filter(|u| **u).count();
+    let candidates = rows.len();
     for term in terms.iter().chain([&response]) {
-        design::require(&mut used, data, term)?;
+        design::require(&mut rows, data, term)?;
     }
     for &column in &effect_columns {
-        design::require(&mut used, data, &design::parse_column(column))?;
+        design::require(&mut rows, data, &design::parse_column(column))?;
     }
     if let Some(cluster) = &model.cluster {
-        design::require(&mut used, data, &design::parse_column(cluster))?;
+        design::require(&mut rows, data, &design::parse_column(cluster))?;
     }
-    let mut rows: Vec<usize> = (0..used.len()).filter(|&i| used[i]).collect();
     let missing = candidates - rows.len();
 
     let mut effects = model
@@ -240,6 +237,9 @@ fn fit(
         return Err(fail("values too large to be used in a regression"));
     }
 
+    // Resposta constante não tem variação a explicar, mesmo que a soma dos desvios, por
+    // arredondamento, não dê zero.
+    let constant = y.iter().all(|&v| v == y[0]);
     let mean = y.iter().sum::<f64>() / n as f64;
     let tss: f64 = y.iter().map(|v| (v - mean) * (v - mean)).sum();
     let (within, tolerance) = if effects.is_empty() {
@@ -278,7 +278,7 @@ fn fit(
         ssr = 0.0;
         residuals.fill(0.0);
     }
-    let r2 = (tss > 0.0).then(|| 1.0 - ssr / tss);
+    let r2 = (!constant && tss > 0.0).then(|| 1.0 - ssr / tss);
     let freedom = (n - parameters) as f64;
     let adj_r2 = r2.map(|r2| 1.0 - (1.0 - r2) * (n - 1) as f64 / freedom);
 
@@ -335,10 +335,8 @@ fn width(data: &Dataset, model: &Model, rows: &[usize]) -> Result<usize, Error> 
     let mut columns = 2;
     for term in model.terms.iter().map(|t| design::parse(t)) {
         columns += if term.categorical(data)? {
-            let mut used = vec![false; data.row_count()];
-            rows.iter().for_each(|&row| used[row] = true);
-            design::require(&mut used, data, &term)?;
-            let filled: Vec<usize> = rows.iter().copied().filter(|&row| used[row]).collect();
+            let mut filled = rows.to_vec();
+            design::require(&mut filled, data, &term)?;
             design::levels(data, term.column, &filled)?.labels.len().saturating_sub(1)
         } else {
             1

@@ -55,15 +55,15 @@ impl Term<'_> {
     }
 }
 
-/// Marca como fora as linhas em que o termo não tem valor.
-pub(super) fn require(used: &mut [bool], data: &Dataset, term: &Term) -> Result<(), Error> {
+/// Tira de `rows` as linhas em que o termo não tem valor.
+pub(super) fn require(rows: &mut Vec<usize>, data: &Dataset, term: &Term) -> Result<(), Error> {
     match data.column(term.column)? {
         Column::Text { codes, .. } if term.kind != Kind::Log => {
-            used.iter_mut().zip(codes).for_each(|(u, &c)| *u &= c != crate::load::MISSING);
+            rows.retain(|&r| codes[r] != crate::load::MISSING);
         }
         _ => {
             let values = data.numeric(term.column)?;
-            used.iter_mut().zip(values).for_each(|(u, &v)| *u &= !term.value(v).is_nan());
+            rows.retain(|&r| !term.value(values[r]).is_nan());
         }
     }
     Ok(())
@@ -84,18 +84,7 @@ pub(super) struct Levels {
 
 pub(super) fn levels(data: &Dataset, column: &str, rows: &[usize]) -> Result<Levels, Error> {
     match data.column(column)? {
-        Column::Text { codes, dict, .. } => {
-            let mut used = vec![false; dict.len()];
-            rows.iter().for_each(|&r| used[codes[r] as usize] = true);
-            let mut order: Vec<usize> = (0..dict.len()).filter(|&i| used[i]).collect();
-            order.sort_by(|&a, &b| dict[a].cmp(&dict[b]));
-            let mut position = vec![0; dict.len()];
-            order.iter().enumerate().for_each(|(at, &code)| position[code] = at);
-            Ok(Levels {
-                labels: order.iter().map(|&i| dict[i].clone()).collect(),
-                codes: rows.iter().map(|&r| position[codes[r] as usize]).collect(),
-            })
-        }
+        Column::Text { codes, dict, .. } => Ok(text_levels(codes, dict, rows)),
         Column::Numeric(values) => {
             // + 0.0 junta -0 e 0 no mesmo nível.
             let mut distinct: Vec<f64> = rows.iter().map(|&r| values[r] + 0.0).collect();
@@ -112,15 +101,46 @@ pub(super) fn levels(data: &Dataset, column: &str, rows: &[usize]) -> Result<Lev
     }
 }
 
+/// Um vetor do tamanho do dicionário só quando ele é da ordem das linhas pedidas: em `olsSplit`
+/// com muitos grupos, um dicionário grande seria percorrido uma vez por grupo.
+fn text_levels(codes: &[u32], dict: &[String], rows: &[usize]) -> Levels {
+    let dense = dict.len() <= rows.len().saturating_mul(2);
+    // Códigos presentes, em ordem crescente.
+    let present: Vec<u32> = if dense {
+        let mut seen = vec![false; dict.len()];
+        rows.iter().for_each(|&r| seen[codes[r] as usize] = true);
+        (0..dict.len() as u32).filter(|&code| seen[code as usize]).collect()
+    } else {
+        let mut present: Vec<u32> = rows.iter().map(|&r| codes[r]).collect();
+        present.sort_unstable();
+        present.dedup();
+        present
+    };
+    let mut order: Vec<usize> = (0..present.len()).collect();
+    order.sort_by(|&a, &b| dict[present[a] as usize].cmp(&dict[present[b] as usize]));
+    let labels = order.iter().map(|&i| dict[present[i] as usize].clone()).collect();
+    let mut position = vec![0; present.len()];
+    order.iter().enumerate().for_each(|(at, &i)| position[i] = at);
+    let codes = if dense {
+        let mut by_code = vec![0; dict.len()];
+        present.iter().zip(&position).for_each(|(&code, &at)| by_code[code as usize] = at);
+        rows.iter().map(|&r| by_code[codes[r] as usize]).collect()
+    } else {
+        let at = |r: usize| present.binary_search(&codes[r]).expect("code of a requested row");
+        rows.iter().map(|&r| position[at(r)]).collect()
+    };
+    Levels { labels, codes }
+}
+
 /// O texto `NA` é um nível como outro qualquer: recusado para não virar categoria em silêncio.
-pub(super) fn reject_na(data: &Dataset, column: &str, used: &[bool]) -> Result<(), Error> {
+pub(super) fn reject_na(data: &Dataset, column: &str) -> Result<(), Error> {
     let Column::Text { codes, dict, .. } = data.column(column)? else {
         return Ok(());
     };
     let Some(na) = dict.iter().position(|level| level == "NA") else {
         return Ok(());
     };
-    if codes.iter().zip(used).any(|(&code, &u)| u && code as usize == na) {
+    if codes.iter().any(|&code| code as usize == na) {
         return Err(fail(format!(
             "column {column} has the text NA: write missing values as empty cells"
         )));
