@@ -16,16 +16,15 @@ Em 10 milhões de linhas, carga + cálculo, 6 núcleos (entre parênteses, 1 nú
 
 | Tarefa | datastat | Python | R |
 |---|---|---|---|
-| Carga + describe | 0,84 s (2,01) | 0,68 s (1,09) | 0,97 s (0,94) |
-| group by | 0,70 s (1,83) | 1,06 s (1,52) | 1,02 s (0,97) |
-| Correlação | 0,74 s (1,92) | 0,63 s (1,00) | 0,86 s (0,88) |
-| Regressão com efeitos fixos | 5,67 s (8,10) | 14,37 s (11,69) | 5,79 s (5,61) |
+| Carga + describe | 0,79 s (2,06) | 0,69 s (1,12) | 0,97 s (0,96) |
+| group by | 0,71 s (1,90) | 1,14 s (1,51) | 1,02 s (1,03) |
+| Correlação | 0,68 s (1,94) | 0,70 s (1,04) | 0,86 s (0,86) |
+| Regressão com efeitos fixos | 4,15 s (8,12) | 12,64 s (12,28) | 5,58 s (5,71) |
 
-- **Com 6 núcleos** o datastat fica na mesma faixa dos outros: o mais rápido no group by, entre os dois na carga e na correlação, e empatado com o R na regressão.
-- **Com 1 núcleo** ele ainda é o mais lento nas operações simples, cerca de 2 vezes o R.
-- Só a leitura do arquivo é paralela. Os cálculos usam uma thread, e por isso a regressão ganha menos.
-- **Memória:** o datastat usa menos nas operações simples e na regressão (1,6 GB em 10 milhões, contra 2,5 GB do R e 4,4 GB do Python).
-- **Policórica** (100 mil respostas): 0,06 s contra 0,42 s do R. Não há biblioteca estabelecida em Python.
+- **Com 6 núcleos** o datastat fica na mesma faixa dos outros nas operações simples e é o mais rápido na regressão.
+- **Com 1 núcleo**, o padrão, ele ainda é o mais lento nas operações simples, cerca de 2 vezes o R.
+- **Memória:** o datastat usa menos nas operações simples e, com 1 thread, na regressão (1,5 GB em 10 milhões, contra 2,6 GB do R e 4,5 GB do Python). Com 6 threads a regressão sobe para 2,9 GB, mais que o R.
+- **Policórica** (100 mil respostas): 0,04 s contra 0,43 s do R. Não há biblioteca estabelecida em Python.
 - **Arquivos pequenos:** o processo inteiro do datastat é muito mais curto, porque não há bibliotecas para carregar. Abaixo de 4 MB ele lê em uma thread.
 
 ## Tabelas
@@ -34,123 +33,123 @@ Em 10 milhões de linhas, carga + cálculo, 6 núcleos (entre parênteses, 1 nú
 
 | Linhas | Núcleos | Ferramenta | Carga + cálculo (s) | Processo inteiro (s) | Pico de memória (MB) |
 |---|---|---|---|---|---|
-| 10000 | 1 | datastat | 0.005 | 0.01 | 22 |
-| 10000 | 1 | python | 0.004 | 1.17 | 172 |
-| 10000 | 1 | r | 0.049 | 0.22 | 107 |
+| 10000 | 1 | datastat | 0.004 | 0.01 | 22 |
+| 10000 | 1 | python | 0.004 | 1.16 | 172 |
+| 10000 | 1 | r | 0.051 | 0.23 | 107 |
 | 10000 | all | datastat | 0.004 | 0.01 | 22 |
-| 10000 | all | python | 0.005 | 1.28 | 172 |
-| 10000 | all | r | 0.053 | 0.25 | 107 |
-| 100000 | 1 | datastat | 0.043 | 0.05 | 29 |
-| 100000 | 1 | python | 0.020 | 1.21 | 194 |
-| 100000 | 1 | r | 0.484 | 0.66 | 178 |
-| 100000 | all | datastat | 0.042 | 0.05 | 29 |
-| 100000 | all | python | 0.023 | 1.25 | 194 |
-| 100000 | all | r | 0.469 | 0.67 | 178 |
+| 10000 | all | python | 0.004 | 1.28 | 172 |
+| 10000 | all | r | 0.054 | 0.26 | 107 |
+| 100000 | 1 | datastat | 0.040 | 0.05 | 29 |
+| 100000 | 1 | python | 0.022 | 1.21 | 194 |
+| 100000 | 1 | r | 0.488 | 0.68 | 178 |
+| 100000 | all | datastat | 0.043 | 0.05 | 29 |
+| 100000 | all | python | 0.025 | 1.25 | 194 |
+| 100000 | all | r | 0.471 | 0.67 | 178 |
 
 ### correlation
 
 | Linhas | Núcleos | Ferramenta | Carga + cálculo (s) | Processo inteiro (s) | Pico de memória (MB) |
 |---|---|---|---|---|---|
-| 100000 | 1 | datastat | 0.017 | 0.03 | 24 |
-| 100000 | 1 | python | 0.014 | 0.24 | 76 |
-| 100000 | 1 | r | 0.010 | 0.15 | 76 |
+| 100000 | 1 | datastat | 0.016 | 0.02 | 24 |
+| 100000 | 1 | python | 0.016 | 0.25 | 76 |
+| 100000 | 1 | r | 0.009 | 0.14 | 76 |
 | 100000 | all | datastat | 0.019 | 0.03 | 24 |
-| 100000 | all | python | 0.015 | 0.30 | 76 |
+| 100000 | all | python | 0.013 | 0.28 | 76 |
 | 100000 | all | r | 0.010 | 0.18 | 76 |
-| 1000000 | 1 | datastat | 0.187 | 0.20 | 48 |
-| 1000000 | 1 | python | 0.102 | 0.35 | 139 |
-| 1000000 | 1 | r | 0.070 | 0.20 | 111 |
-| 1000000 | all | datastat | 0.075 | 0.09 | 48 |
-| 1000000 | all | python | 0.070 | 0.36 | 171 |
-| 1000000 | all | r | 0.079 | 0.23 | 112 |
-| 10000000 | 1 | datastat | 1.915 | 1.93 | 288 |
-| 10000000 | 1 | python | 1.001 | 1.26 | 784 |
-| 10000000 | 1 | r | 0.879 | 1.03 | 486 |
-| 10000000 | all | datastat | 0.739 | 0.76 | 288 |
-| 10000000 | all | python | 0.628 | 0.92 | 821 |
-| 10000000 | all | r | 0.855 | 1.02 | 486 |
+| 1000000 | 1 | datastat | 0.197 | 0.21 | 48 |
+| 1000000 | 1 | python | 0.102 | 0.34 | 139 |
+| 1000000 | 1 | r | 0.078 | 0.22 | 111 |
+| 1000000 | all | datastat | 0.069 | 0.08 | 48 |
+| 1000000 | all | python | 0.069 | 0.36 | 171 |
+| 1000000 | all | r | 0.075 | 0.24 | 112 |
+| 10000000 | 1 | datastat | 1.942 | 1.96 | 288 |
+| 10000000 | 1 | python | 1.042 | 1.34 | 783 |
+| 10000000 | 1 | r | 0.859 | 1.02 | 486 |
+| 10000000 | all | datastat | 0.677 | 0.70 | 288 |
+| 10000000 | all | python | 0.699 | 1.01 | 821 |
+| 10000000 | all | r | 0.855 | 1.03 | 486 |
 
 ### group_by
 
 | Linhas | Núcleos | Ferramenta | Carga + cálculo (s) | Processo inteiro (s) | Pico de memória (MB) |
 |---|---|---|---|---|---|
-| 100000 | 1 | datastat | 0.017 | 0.03 | 24 |
-| 100000 | 1 | python | 0.020 | 0.27 | 76 |
-| 100000 | 1 | r | 0.020 | 0.17 | 77 |
-| 100000 | all | datastat | 0.018 | 0.03 | 24 |
-| 100000 | all | python | 0.024 | 0.31 | 76 |
-| 100000 | all | r | 0.016 | 0.17 | 77 |
-| 1000000 | 1 | datastat | 0.189 | 0.20 | 48 |
-| 1000000 | 1 | python | 0.154 | 0.40 | 130 |
-| 1000000 | 1 | r | 0.100 | 0.23 | 120 |
-| 1000000 | all | datastat | 0.072 | 0.09 | 48 |
-| 1000000 | all | python | 0.133 | 0.43 | 176 |
-| 1000000 | all | r | 0.101 | 0.26 | 120 |
-| 10000000 | 1 | datastat | 1.834 | 1.85 | 288 |
-| 10000000 | 1 | python | 1.518 | 1.78 | 603 |
-| 10000000 | 1 | r | 0.970 | 1.10 | 548 |
-| 10000000 | all | datastat | 0.699 | 0.72 | 288 |
-| 10000000 | all | python | 1.056 | 1.34 | 821 |
-| 10000000 | all | r | 1.022 | 1.18 | 549 |
+| 100000 | 1 | datastat | 0.019 | 0.03 | 24 |
+| 100000 | 1 | python | 0.022 | 0.26 | 76 |
+| 100000 | 1 | r | 0.015 | 0.15 | 77 |
+| 100000 | all | datastat | 0.017 | 0.03 | 24 |
+| 100000 | all | python | 0.018 | 0.27 | 77 |
+| 100000 | all | r | 0.016 | 0.18 | 78 |
+| 1000000 | 1 | datastat | 0.186 | 0.20 | 48 |
+| 1000000 | 1 | python | 0.152 | 0.39 | 130 |
+| 1000000 | 1 | r | 0.101 | 0.25 | 120 |
+| 1000000 | all | datastat | 0.062 | 0.07 | 48 |
+| 1000000 | all | python | 0.118 | 0.41 | 176 |
+| 1000000 | all | r | 0.092 | 0.26 | 120 |
+| 10000000 | 1 | datastat | 1.903 | 1.92 | 289 |
+| 10000000 | 1 | python | 1.511 | 1.76 | 603 |
+| 10000000 | 1 | r | 1.031 | 1.18 | 548 |
+| 10000000 | all | datastat | 0.710 | 0.73 | 288 |
+| 10000000 | all | python | 1.141 | 1.44 | 821 |
+| 10000000 | all | r | 1.023 | 1.19 | 549 |
 
 ### load_describe
 
 | Linhas | Núcleos | Ferramenta | Carga + cálculo (s) | Processo inteiro (s) | Pico de memória (MB) |
 |---|---|---|---|---|---|
-| 100000 | 1 | datastat | 0.018 | 0.03 | 25 |
-| 100000 | 1 | python | 0.014 | 0.25 | 76 |
-| 100000 | 1 | r | 0.012 | 0.14 | 76 |
+| 100000 | 1 | datastat | 0.019 | 0.03 | 25 |
+| 100000 | 1 | python | 0.014 | 0.23 | 76 |
+| 100000 | 1 | r | 0.011 | 0.15 | 76 |
 | 100000 | all | datastat | 0.018 | 0.03 | 25 |
-| 100000 | all | python | 0.016 | 0.31 | 76 |
-| 100000 | all | r | 0.014 | 0.19 | 76 |
-| 1000000 | 1 | datastat | 0.203 | 0.21 | 56 |
-| 1000000 | 1 | python | 0.112 | 0.34 | 115 |
-| 1000000 | 1 | r | 0.087 | 0.22 | 111 |
-| 1000000 | all | datastat | 0.089 | 0.10 | 56 |
-| 1000000 | all | python | 0.077 | 0.35 | 151 |
-| 1000000 | all | r | 0.092 | 0.25 | 112 |
-| 10000000 | 1 | datastat | 2.009 | 2.03 | 365 |
-| 10000000 | 1 | python | 1.091 | 1.33 | 527 |
-| 10000000 | 1 | r | 0.935 | 1.07 | 486 |
-| 10000000 | all | datastat | 0.841 | 0.86 | 365 |
-| 10000000 | all | python | 0.680 | 0.95 | 821 |
-| 10000000 | all | r | 0.973 | 1.14 | 486 |
+| 100000 | all | python | 0.017 | 0.29 | 76 |
+| 100000 | all | r | 0.015 | 0.20 | 76 |
+| 1000000 | 1 | datastat | 0.211 | 0.22 | 56 |
+| 1000000 | 1 | python | 0.113 | 0.35 | 114 |
+| 1000000 | 1 | r | 0.095 | 0.22 | 111 |
+| 1000000 | all | datastat | 0.082 | 0.09 | 56 |
+| 1000000 | all | python | 0.077 | 0.36 | 151 |
+| 1000000 | all | r | 0.096 | 0.26 | 112 |
+| 10000000 | 1 | datastat | 2.063 | 2.08 | 365 |
+| 10000000 | 1 | python | 1.121 | 1.38 | 527 |
+| 10000000 | 1 | r | 0.958 | 1.10 | 486 |
+| 10000000 | all | datastat | 0.788 | 0.81 | 365 |
+| 10000000 | all | python | 0.690 | 0.99 | 821 |
+| 10000000 | all | r | 0.965 | 1.13 | 486 |
 
 ### ols_fe
 
 | Linhas | Núcleos | Ferramenta | Carga + cálculo (s) | Processo inteiro (s) | Pico de memória (MB) |
 |---|---|---|---|---|---|
-| 100000 | 1 | datastat | 0.075 | 0.09 | 38 |
-| 100000 | 1 | python | 0.882 | 1.24 | 217 |
-| 100000 | 1 | r | 0.094 | 0.33 | 120 |
-| 100000 | all | datastat | 0.076 | 0.09 | 38 |
-| 100000 | all | python | 0.953 | 1.36 | 225 |
-| 100000 | all | r | 0.098 | 0.37 | 120 |
-| 1000000 | 1 | datastat | 0.865 | 0.88 | 183 |
-| 1000000 | 1 | python | 1.686 | 2.03 | 665 |
-| 1000000 | 1 | r | 0.670 | 0.93 | 330 |
-| 1000000 | all | datastat | 0.611 | 0.62 | 183 |
-| 1000000 | all | python | 1.534 | 1.95 | 742 |
-| 1000000 | all | r | 0.674 | 0.94 | 330 |
-| 10000000 | 1 | datastat | 8.096 | 8.12 | 1633 |
-| 10000000 | 1 | python | 11.692 | 12.25 | 4457 |
-| 10000000 | 1 | r | 5.612 | 5.90 | 2605 |
-| 10000000 | all | datastat | 5.673 | 5.70 | 1634 |
-| 10000000 | all | python | 14.374 | 17.73 | 4472 |
-| 10000000 | all | r | 5.789 | 6.13 | 2605 |
+| 100000 | 1 | datastat | 0.077 | 0.08 | 36 |
+| 100000 | 1 | python | 0.891 | 1.27 | 214 |
+| 100000 | 1 | r | 0.098 | 0.33 | 120 |
+| 100000 | all | datastat | 0.068 | 0.08 | 50 |
+| 100000 | all | python | 0.942 | 1.37 | 222 |
+| 100000 | all | r | 0.104 | 0.36 | 120 |
+| 1000000 | 1 | datastat | 0.899 | 0.91 | 168 |
+| 1000000 | 1 | python | 1.743 | 2.12 | 650 |
+| 1000000 | 1 | r | 0.654 | 0.88 | 330 |
+| 1000000 | all | datastat | 0.411 | 0.42 | 318 |
+| 1000000 | all | python | 1.554 | 1.95 | 745 |
+| 1000000 | all | r | 0.669 | 0.95 | 330 |
+| 10000000 | 1 | datastat | 8.119 | 8.15 | 1481 |
+| 10000000 | 1 | python | 12.275 | 12.96 | 4459 |
+| 10000000 | 1 | r | 5.713 | 6.01 | 2605 |
+| 10000000 | all | datastat | 4.154 | 4.18 | 2883 |
+| 10000000 | all | python | 12.642 | 14.98 | 4584 |
+| 10000000 | all | r | 5.583 | 5.90 | 2605 |
 
 ### polychoric
 
 | Linhas | Núcleos | Ferramenta | Carga + cálculo (s) | Processo inteiro (s) | Pico de memória (MB) |
 |---|---|---|---|---|---|
-| 10000 | 1 | datastat | 0.019 | 0.03 | 24 |
-| 10000 | 1 | r | 0.350 | 0.53 | 90 |
-| 10000 | all | datastat | 0.017 | 0.03 | 24 |
-| 10000 | all | r | 0.335 | 0.53 | 90 |
-| 100000 | 1 | datastat | 0.064 | 0.07 | 44 |
-| 100000 | 1 | r | 0.428 | 0.60 | 134 |
-| 100000 | all | datastat | 0.063 | 0.07 | 44 |
-| 100000 | all | r | 0.422 | 0.62 | 135 |
+| 10000 | 1 | datastat | 0.018 | 0.03 | 24 |
+| 10000 | 1 | r | 0.364 | 0.54 | 90 |
+| 10000 | all | datastat | 0.008 | 0.02 | 24 |
+| 10000 | all | r | 0.363 | 0.56 | 90 |
+| 100000 | 1 | datastat | 0.065 | 0.07 | 45 |
+| 100000 | 1 | r | 0.427 | 0.60 | 134 |
+| 100000 | all | datastat | 0.044 | 0.05 | 44 |
+| 100000 | all | r | 0.428 | 0.62 | 135 |
 
 
 ## Leitura em várias threads
@@ -167,6 +166,27 @@ Em 10 milhões de linhas, carga + cálculo, 6 núcleos (entre parênteses, 1 nú
 Em 10 milhões, 6 threads são 3,5 vezes (musl) e 3,9 vezes (glibc) mais rápidas que 1. O pico de memória é o mesmo com qualquer número de threads (483 MB e 487 MB).
 
 Com 1 thread não houve regressão relevante em relação à versão anterior à leitura paralela (`sh bench/versions.sh d17b859 HEAD`, 10 milhões): `load.php` 3,85 s para 3,91 s e `ext.php` 4,05 s para 4,14 s, com as mesmas saídas.
+
+## Cálculos em várias threads
+
+Só o cálculo, sem a carga, PHP 8.5, 6 CPUs, mediana de 5 execuções em 1 milhão de linhas e de 3 em 10 milhões. `ols` com dois efeitos fixos e cluster; `olsSplit` é a mesma regressão em 50 grupos; a policórica tem 10 itens e 100 mil respostas. `threads=0` usa todas. Reproduzir: `sh bench/analyses.sh`.
+
+| Análise | Linhas | libc | 1 | 2 | 4 | 0 (6) |
+|---|---|---|---|---|---|---|
+| ols | 1 milhão | musl | 0,49 s | 0,37 s | 0,33 s | 0,29 s |
+| ols | 1 milhão | glibc | 0,39 s | 0,30 s | 0,27 s | 0,26 s |
+| ols | 10 milhões | musl | 4,61 s | 3,50 s | 3,22 s | 2,95 s |
+| ols | 10 milhões | glibc | 4,42 s | 3,52 s | 3,21 s | 3,12 s |
+| olsSplit | 1 milhão | musl | 2,06 s | 1,23 s | 0,77 s | 0,62 s |
+| olsSplit | 1 milhão | glibc | 1,12 s | 0,65 s | 0,42 s | 0,33 s |
+| olsSplit | 10 milhões | musl | 22,38 s | 12,62 s | 7,76 s | 6,15 s |
+| olsSplit | 10 milhões | glibc | 21,70 s | 12,10 s | 7,23 s | 5,72 s |
+| policórica | 100 mil | musl | 0,033 s | 0,024 s | 0,018 s | 0,017 s |
+| policórica | 100 mil | glibc | 0,033 s | 0,019 s | 0,016 s | 0,015 s |
+
+- `olsSplit` é o que mais ganha, de 3,6 a 3,8 vezes em 10 milhões: cada grupo vai em uma thread.
+- `ols` ganha pouco, cerca de 1,5 vez: só a absorção dos efeitos fixos é paralela.
+- Em cada libc o resultado é idêntico, bit a bit, com qualquer número de threads. Entre musl e glibc a policórica difere até 5×10⁻⁸, por causa da biblioteca matemática; isso já acontecia antes das threads.
 
 ## Entre versões do datastat
 
