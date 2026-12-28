@@ -251,7 +251,7 @@ static INI: IniEntryDefs<2> = IniEntryDefs::new([
     IniEntryDef::end(),
 ]);
 
-/// Teto de threads por carga definido no `php.ini`; 0 = sem teto.
+/// Teto de threads por `Dataset` definido no `php.ini`; 0 = sem teto.
 fn thread_ceiling() -> usize {
     let value = ExecutorGlobals::get()
         .ini_values()

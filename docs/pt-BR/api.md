@@ -138,6 +138,6 @@ Todo problema lança `DataStat\Exception` (mensagens em inglês, com o número d
 - Só arquivos de 4 MB ou mais são divididos. A carga em paralelo usa memória extra enquanto une as colunas de texto.
 - Com mais de uma thread, a regressão com efeitos fixos usa memória a mais: cerca de 4 vetores de um valor por linha para cada thread, também fora do `memory_limit`.
 - No Linux, `max_execution_time` conta o tempo de CPU de todas as threads: com N threads ele pode estourar até N vezes mais cedo no relógio.
-- Com PHP-FPM, todo worker que carrega com `threads` maior que 1 disputa os mesmos núcleos. Em um servidor movimentado, mantenha o padrão ou defina o teto.
+- Com PHP-FPM, todo worker que usa `threads` maior que 1 disputa os mesmos núcleos. Em um servidor movimentado, mantenha o padrão ou defina o teto.
 - Com `open_basedir` ativo, a leitura é recusada.
 - Nunca passe para `fromCsv` um caminho vindo do usuário.

@@ -138,6 +138,6 @@ Every problem throws `DataStat\Exception` (messages in English, with the line nu
 - Only files of 4 MB or more are split. Loading in parallel uses extra memory while text columns are merged.
 - With more than one thread, a regression with fixed effects uses extra memory: about 4 vectors of one value per row for each thread, also outside `memory_limit`.
 - On Linux, `max_execution_time` counts the CPU time of every thread: with N threads it can expire up to N times sooner on the clock.
-- Under PHP-FPM, every worker that loads with `threads` greater than 1 competes for the same cores. On a busy server, keep the default or set the cap.
+- Under PHP-FPM, every worker that uses `threads` greater than 1 competes for the same cores. On a busy server, keep the default or set the cap.
 - Reading is refused when `open_basedir` is set.
 - Never pass user-supplied paths to `fromCsv`.

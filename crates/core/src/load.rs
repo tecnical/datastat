@@ -35,7 +35,7 @@ pub struct Options {
     pub encoding: Encoding,
     /// `None` carrega todas as colunas.
     pub columns: Option<Vec<String>>,
-    /// Threads da carga; 0 usa todas as disponíveis.
+    /// Threads da carga e das análises; 0 usa todas as disponíveis.
     pub threads: usize,
     /// Só para testes: ignora o tamanho mínimo e corta o arquivo em trechos deste tamanho.
     #[doc(hidden)]
