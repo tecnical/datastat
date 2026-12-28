@@ -3,7 +3,9 @@
 mod econometrics;
 mod survey;
 
-use datastat_core::{allowed_threads, Dataset as Data, Encoding, Error, Matrix, Options};
+use datastat_core::{
+    allowed_threads, ceiling_from_ini, Dataset as Data, Encoding, Error, Matrix, Options,
+};
 use ext_php_rs::boxed::ZBox;
 use ext_php_rs::exception::PhpException;
 use ext_php_rs::flags::{ClassFlags, IniEntryPermission};
@@ -251,13 +253,12 @@ static INI: IniEntryDefs<2> = IniEntryDefs::new([
 
 /// Teto de threads por carga definido no `php.ini`; 0 = sem teto.
 fn thread_ceiling() -> usize {
-    ExecutorGlobals::get()
+    let value = ExecutorGlobals::get()
         .ini_values()
         .get("datastat.threads")
         .cloned()
-        .flatten()
-        .and_then(|value| value.trim().parse().ok())
-        .unwrap_or(0)
+        .flatten();
+    ceiling_from_ini(value.as_deref())
 }
 
 pub extern "C" fn startup(_ty: i32, module_number: i32) -> i32 {

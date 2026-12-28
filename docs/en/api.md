@@ -134,7 +134,7 @@ Every problem throws `DataStat\Exception` (messages in English, with the line nu
 - Memory allocated by Rust is **not** counted in PHP's `memory_limit`. Use `columns`, `maxRows` and a container limit.
 - `maxRows` limits rows, not bytes. Unclosed quotes and records over 16 MiB are errors.
 - Raising `maxGroups` too far can kill the PHP process when the result array is built.
-- `threads` is `1` unless the code asks for more, so a web request never goes parallel by itself. The administrator can cap it with `datastat.threads` in `php.ini` (`0`, the default, means no cap); PHP code cannot raise it. The result is the same with any number of threads.
+- `threads` is `1` unless the code asks for more, so a web request never goes parallel by itself. The administrator can cap it with `datastat.threads` in `php.ini` (`0`, the default, means no cap; an invalid value means `1`); PHP code cannot raise it. The result is the same with any number of threads.
 - Only files of 4 MB or more are split. Loading in parallel uses extra memory while text columns are merged.
 - On Linux, `max_execution_time` counts the CPU time of every thread: with N threads it can expire up to N times sooner on the clock.
 - Under PHP-FPM, every worker that loads with `threads` greater than 1 competes for the same cores. On a busy server, keep the default or set the cap.

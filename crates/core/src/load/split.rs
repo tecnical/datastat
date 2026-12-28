@@ -64,9 +64,19 @@ pub(super) fn cuts(
     Ok(cuts)
 }
 
-/// A amostra, do começo dos dados, indica muito mais linhas do que `max_rows` permite?
-fn over_limit(_sample: &[u8], _bytes: u64, _max_rows: usize) -> bool {
-    false
+/// O arquivo tem muito mais linhas do que `max_rows`, a julgar pelo começo dos dados? Uma thread
+/// para na linha excedente; dividir leria o arquivo todo antes de dar o mesmo erro.
+pub(super) fn far_over_max(file: &File, from: u64, len: u64, max_rows: usize) -> bool {
+    let mut sample = vec![0; 64 * 1024];
+    // Uma falha aqui só muda o palpite: a leitura em ordem a encontra de novo.
+    let read = read_at(file, &mut sample, from).unwrap_or(0);
+    over_limit(&sample[..read], len.saturating_sub(from), max_rows)
+}
+
+/// Com margem de 2 vezes, para um começo de linhas curtas não custar o paralelismo.
+fn over_limit(sample: &[u8], bytes: u64, max_rows: usize) -> bool {
+    let lines = sample.iter().filter(|&&b| b == b'\n').count() as u128;
+    !sample.is_empty() && u128::from(bytes) * lines / sample.len() as u128 > max_rows as u128 * 2
 }
 
 fn quotes(file: &File, start: u64, end: u64) -> Result<u64, Error> {

@@ -19,9 +19,13 @@ pub fn allowed_threads(requested: usize, ceiling: usize) -> usize {
     }
 }
 
-/// Teto a partir do texto de `datastat.threads`.
+/// Teto a partir do texto de `datastat.threads`. Um valor inválido é erro do administrador que
+/// quis limitar: vale uma thread.
 pub fn ceiling_from_ini(value: Option<&str>) -> usize {
-    value.and_then(|v| v.trim().parse().ok()).unwrap_or(0)
+    match value.map_or("", str::trim) {
+        "" => 0,
+        text => text.parse().unwrap_or(1),
+    }
 }
 
 /// Aplica `work` a cada item em até `threads` threads; os resultados saem na ordem dos itens.

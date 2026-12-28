@@ -9,7 +9,7 @@ use std::fs::File;
 use std::ops::ControlFlow;
 use std::path::Path;
 
-pub use threads::allowed_threads;
+pub use threads::{allowed_threads, ceiling_from_ini};
 
 /// Código de texto que representa célula vazia.
 pub const MISSING: u32 = u32::MAX;
@@ -18,6 +18,9 @@ pub const MISSING: u32 = u32::MAX;
 const PARALLEL_MIN: u64 = 4 * 1024 * 1024;
 
 const MAX_PIECES: usize = 256;
+
+/// Tamanho não informado pelo sistema de arquivos: sem divisão em trechos.
+const UNKNOWN_LEN: u64 = u64::MAX;
 
 #[derive(Clone, Copy)]
 pub enum Encoding {
@@ -119,7 +122,11 @@ impl Dataset {
 
         // Um único descritor para tudo: trocar o arquivo no caminho não mistura dados.
         let file = File::open(path).map_err(io_error)?;
-        let len = file.metadata().map_err(io_error)?.len();
+        // Arquivos de `/proc` e de alguns sistemas FUSE informam tamanho zero: lê até o fim.
+        let len = match file.metadata().map_err(io_error)?.len() {
+            0 => UNKNOWN_LEN,
+            len => len,
+        };
 
         // O primeiro registro define as colunas e a largura, antes de dividir o arquivo.
         let mut width = None;
@@ -138,7 +145,13 @@ impl Dataset {
         };
         // Os cortes são só um palpite: se o arquivo não puder ser lido aqui, a leitura em ordem
         // decide qual erro vence.
-        let pieces = pieces(opts, len, workers);
+        let mut pieces = pieces(opts, len, workers);
+        if pieces > 1
+            && opts.chunk_bytes.is_none()
+            && split::far_over_max(&file, head.end, len, opts.max_rows)
+        {
+            pieces = 1;
+        }
         let cuts = match split::cuts(&file, len, head.end, pieces, opts.quoting, workers) {
             Err(Error::Io(_)) => Vec::new(),
             found => found?,
@@ -227,7 +240,7 @@ fn read_header(
 }
 
 fn pieces(opts: &Options, len: u64, workers: usize) -> usize {
-    if workers < 2 {
+    if workers < 2 || len == UNKNOWN_LEN {
         return 1;
     }
     match opts.chunk_bytes {

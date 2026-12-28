@@ -134,7 +134,7 @@ Todo problema lança `DataStat\Exception` (mensagens em inglês, com o número d
 - A memória alocada pelo Rust **não** conta no `memory_limit` do PHP. Use `columns`, `maxRows` e um limite no contêiner.
 - `maxRows` limita linhas, não bytes. Aspas não fechadas e registros maiores que 16 MiB geram erro.
 - Aumentar muito `maxGroups` pode derrubar o processo PHP na montagem do array.
-- `threads` vale `1` se o código não pedir mais: nenhuma requisição web fica paralela sozinha. O administrador pode limitar com `datastat.threads` no `php.ini` (`0`, o padrão, é sem teto); o código PHP não consegue aumentar. O resultado é o mesmo com qualquer número de threads.
+- `threads` vale `1` se o código não pedir mais: nenhuma requisição web fica paralela sozinha. O administrador pode limitar com `datastat.threads` no `php.ini` (`0`, o padrão, é sem teto; um valor inválido vale `1`); o código PHP não consegue aumentar. O resultado é o mesmo com qualquer número de threads.
 - Só arquivos de 4 MB ou mais são divididos. A carga em paralelo usa memória extra enquanto une as colunas de texto.
 - No Linux, `max_execution_time` conta o tempo de CPU de todas as threads: com N threads ele pode estourar até N vezes mais cedo no relógio.
 - Com PHP-FPM, todo worker que carrega com `threads` maior que 1 disputa os mesmos núcleos. Em um servidor movimentado, mantenha o padrão ou defina o teto.
