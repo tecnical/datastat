@@ -32,6 +32,7 @@ $result = array_map($plain, [
     'dois_fe_iid' => $eco->ols('aprovado', ['horas', 'turno'], $fe),
     'fator' => $eco->ols('aprovado', ['horas', 'factor(ano)'], cluster: 'escola'),
     'resposta_log' => $eco->ols('log(renda)', ['horas', 'turno'], ['escola']),
+    'quadratico' => $eco->ols('aprovado', ['horas', 'ano', 'ano2'], ['escola'], 'escola'),
 ]);
 foreach ($eco->olsSplit('rede', 'aprovado', ['horas', 'turno'], $fe, 'bairro') as $network => $fit) {
     $result["rede_$network"] = $plain($fit);

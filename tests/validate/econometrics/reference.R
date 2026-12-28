@@ -35,7 +35,8 @@ result <- list(
   fe_aninhado_nos_dados = fit(aprovado ~ horas + turno | professor + ano, cluster = ~escola),
   dois_fe_iid = fit(aprovado ~ horas + turno | escola + ano),
   fator = fit(aprovado ~ horas + factor(ano), cluster = ~escola),
-  resposta_log = fit(log(renda) ~ horas + turno | escola)
+  resposta_log = fit(log(renda) ~ horas + turno | escola),
+  quadratico = fit(aprovado ~ horas + ano + ano2 | escola, cluster = ~escola)
 )
 for (network in c("privada", "publica")) {
   result[[paste0("rede_", network)]] <- fit(

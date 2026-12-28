@@ -113,7 +113,7 @@ The result has `coefficients` (name => `estimate`, `se`, `t`, `p`), `n`, `r2`, `
 - **Standard errors** are clustered when `cluster` is given (small sample correction as `fixest`'s defaults), `iid` otherwise. `se`, `t` and `p` are `null` when they cannot be computed, for example `t` in a perfect fit.
 - **Collinear terms** are dropped. datastat also drops columns that are collinear up to rounding, which `fixest` may keep with a meaningless standard error.
 - **`olsSplit`:** a group that cannot be estimated is `['error' => message]`; mistakes in the call still throw. The number of groups is limited by `maxGroups`.
-- At most 1,000 coefficients.
+- At most 1,000 coefficients, and at most 200 million values (rows × coefficients, 1.6 GB outside PHP's `memory_limit`). Put columns with many levels in `fixedEffects`.
 - On the validation data, estimates, standard errors and p-values match `fixest` 0.13.2 within a relative 1e-6.
 
 ## Differences from pandas

@@ -135,7 +135,15 @@ pub(super) fn regressors(
     reference: Option<&str>,
     room: usize,
 ) -> Result<Vec<Regressor>, Error> {
-    let full = || fail(format!("more than {} coefficients", super::MAX_COEFFICIENTS));
+    let full = || {
+        fail(format!(
+            "too many coefficients for {} rows (at most {} coefficients and {} values): \
+             use fixedEffects for columns with many levels",
+            rows.len(),
+            super::MAX_COEFFICIENTS,
+            super::MAX_VALUES
+        ))
+    };
     if !term.categorical(data)? {
         if room == 0 {
             return Err(full());

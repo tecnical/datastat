@@ -13,6 +13,8 @@ use std::collections::HashSet;
 
 /// Uma coluna de texto com milhares de níveis passada como termo não deve consumir a memória.
 const MAX_COEFFICIENTS: usize = 1000;
+/// Linhas × colunas da matriz de regressão (8 bytes por valor, fora do `memory_limit` do PHP).
+const MAX_VALUES: usize = 200_000_000;
 /// Fração da norma original que sobra de uma coluna dependente. Depois de absorver
 /// efeitos fixos sobra o erro da iteração, por isso o limite é o do `fixest`.
 const COLLINEAR: f64 = 1e-14;
@@ -105,6 +107,20 @@ fn check(data: &Dataset, model: &Model, used: &[bool]) -> Result<(), Error> {
     if let Some(repeated) = model.terms.iter().find(|t| !seen.insert(t.as_str())) {
         return Err(fail(format!("repeated term or response used as term: {repeated}")));
     }
+    if response.kind == design::Kind::Factor {
+        return Err(fail(format!("the response cannot be a factor: {}", model.response)));
+    }
+    if let Some(term) = terms.iter().find(|t| t.column == response.column) {
+        return Err(fail(format!("response used as term: {}", term.name)));
+    }
+    let mut seen = HashSet::new();
+    for spec in &model.fixed_effects {
+        let mut parts: Vec<&str> = spec.split('^').map(str::trim).collect();
+        parts.sort_unstable();
+        if !seen.insert(parts) {
+            return Err(fail(format!("repeated fixed effect: {spec}")));
+        }
+    }
     let effect_columns: Vec<&str> =
         model.fixed_effects.iter().flat_map(|e| e.split('^')).map(str::trim).collect();
     let grouping = effect_columns.iter().copied().chain(model.cluster.as_deref());
@@ -176,18 +192,31 @@ fn fit(data: &Dataset, model: &Model, mut used: Vec<bool>) -> Result<Fit, Error>
     let y_all = response.values(data)?;
     let y: Vec<f64> = rows.iter().map(|&r| y_all[r]).collect();
     let mut regressors = Vec::new();
+    let mut single_level = Vec::new();
     if effects.is_empty() {
         regressors.push(Regressor { name: "(Intercept)".into(), values: vec![1.0; n] });
     }
     for term in &terms {
         let reference =
             model.reference.iter().find(|(c, _)| c == term.column).map(|(_, level)| level.as_str());
-        let room = MAX_COEFFICIENTS.saturating_sub(regressors.len());
-        regressors.extend(design::regressors(data, term, &rows, reference, room)?);
+        let room = room(n, regressors.len());
+        let columns = design::regressors(data, term, &rows, reference, room)?;
+        // Categoria com um nível só não gera coluna: informada como descartada.
+        if columns.is_empty() {
+            single_level.push(term.name.to_string());
+        }
+        regressors.extend(columns);
+    }
+    let mut seen = HashSet::new();
+    if let Some(repeated) = regressors.iter().find(|r| !seen.insert(r.name.as_str())) {
+        return Err(fail(format!(
+            "two coefficients are named {}: rename one of the columns",
+            repeated.name
+        )));
     }
     let (names, mut columns): (Vec<String>, Vec<Vec<f64>>) =
         regressors.into_iter().map(|r| (r.name, r.values)).unzip();
-    let scales: Vec<f64> = columns.iter().map(|c| dot(c, c)).collect();
+    let mut scales: Vec<f64> = columns.iter().map(|c| dot(c, c)).collect();
     let y_squares = dot(&y, &y);
     if !scales.iter().chain([&y_squares]).all(|v| v.is_finite()) {
         return Err(fail("values too large to be used in a regression"));
@@ -198,14 +227,18 @@ fn fit(data: &Dataset, model: &Model, mut used: Vec<bool>) -> Result<Fit, Error>
     let mut within = y.clone();
     let mut tolerance = COLLINEAR;
     if !effects.is_empty() {
-        for column in &mut columns {
-            *column = absorb::absorb(column, &effects)?;
+        // Centradas antes: uma coluna de nível alto (ano²) não pode parecer colinear,
+        // nem afrouxar o limite de convergência.
+        for (column, scale) in columns.iter_mut().zip(&mut scales) {
+            let centred = centre(column);
+            *scale = dot(&centred, &centred);
+            *column = absorb::absorb(&centred, &effects)?;
         }
-        within = absorb::absorb(&y, &effects)?;
+        within = absorb::absorb(&centre(&y), &effects)?;
         tolerance = COLLINEAR_ABSORBED;
     }
 
-    let solution = least_squares(&columns, &scales, &within, tolerance);
+    let solution = least_squares(columns, &scales, &within, tolerance);
     // Os níveis dos efeitos fixos, menos as redundâncias, também são parâmetros.
     let absorbed = if effects.is_empty() {
         0
@@ -253,9 +286,9 @@ fn fit(data: &Dataset, model: &Model, mut used: Vec<bool>) -> Result<Fit, Error>
     let within_tss = dot(&within, &within);
     let within_r2 =
         (!effects.is_empty() && within_tss > PERFECT_FIT * y_squares).then(|| 1.0 - ssr / within_tss);
-    let collinear = (0..names.len())
-        .filter(|i| !solution.kept.contains(i))
-        .map(|i| names[i].clone())
+    let collinear = single_level
+        .into_iter()
+        .chain((0..names.len()).filter(|i| !solution.kept.contains(i)).map(|i| names[i].clone()))
         .collect();
 
     Ok(Fit {
@@ -271,9 +304,30 @@ fn fit(data: &Dataset, model: &Model, mut used: Vec<bool>) -> Result<Fit, Error>
     })
 }
 
+/// Quantas colunas ainda cabem na matriz, dadas as linhas e as já usadas.
+fn room(rows: usize, used: usize) -> usize {
+    MAX_COEFFICIENTS.min(MAX_VALUES / rows.max(1)).saturating_sub(used)
+}
+
+fn centre(values: &[f64]) -> Vec<f64> {
+    let mean = values.iter().sum::<f64>() / values.len() as f64;
+    values.iter().map(|v| v - mean).collect()
+}
+
 fn coefficient(name: String, estimate: f64, variance: f64, student: &StudentsT) -> Coefficient {
     let se = Some(variance.sqrt()).filter(|s| s.is_finite());
     let t = se.filter(|s| *s > 0.0).map(|s| estimate / s).filter(|t| t.is_finite());
     let p = t.map(|t| 2.0 * student.cdf(-t.abs()));
     Coefficient { name, estimate, se, t, p }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn room_shrinks_with_the_number_of_rows() {
+        assert_eq!(super::room(1_000, 0), 1000);
+        assert_eq!(super::room(500_000, 0), 400);
+        assert_eq!(super::room(500_000, 400), 0);
+        assert_eq!(super::room(0, 0), 1000);
+    }
 }

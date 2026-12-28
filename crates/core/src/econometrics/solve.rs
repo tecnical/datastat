@@ -21,7 +21,7 @@ pub(super) fn dot(a: &[f64], b: &[f64]) -> f64 {
 /// `scales` é a soma dos quadrados de cada coluna antes de qualquer transformação; a que
 /// fica com menos que `tolerance` dela é combinação das anteriores.
 pub(super) fn least_squares(
-    columns: &[Vec<f64>],
+    columns: Vec<Vec<f64>>,
     scales: &[f64],
     y: &[f64],
     tolerance: f64,
@@ -30,8 +30,8 @@ pub(super) fn least_squares(
     let mut kept = Vec::new();
     let mut q: Vec<Vec<f64>> = Vec::new();
     let mut r = DMatrix::<f64>::zeros(k, k);
-    for (index, column) in columns.iter().enumerate() {
-        let mut v = column.clone();
+    // Cada coluna vira o vetor da base no mesmo lugar: só uma cópia da matriz na memória.
+    for (index, mut v) in columns.into_iter().enumerate() {
         let mut projections = vec![0.0; q.len()];
         // Duas passagens: uma só perde ortogonalidade em colunas quase dependentes.
         for _ in 0..2 {

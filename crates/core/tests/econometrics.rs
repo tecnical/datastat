@@ -172,6 +172,7 @@ fn single_level_after_missing() {
     let fit = csv("g,x,y\na,1,2\na,2,4\na,3,5\nb,4,\n").ols(&model("y", &["x", "g"])).unwrap();
     assert_eq!(names_of(&fit), ["(Intercept)", "x"]);
     assert_eq!(fit.n, 3);
+    assert_eq!(fit.collinear, ["g"]);
 }
 
 #[test]
@@ -327,4 +328,43 @@ fn collinear_up_to_rounding_is_dropped() {
     let ds = csv("x,z,y\n12.3,738.0000000000001,2\n4.1,246,4\n7.7,462,5\n0.3,18,8\n9.9,594,3\n");
     let fit = ds.ols(&model("y", &["x", "z"])).unwrap();
     assert_eq!(fit.collinear, ["z"]);
+}
+
+#[test]
+fn large_level_column_is_not_collinear_with_fixed_effects() {
+    let mut data = String::from("escola,ano,ano2,q,y\n");
+    for (school, name) in ["a", "b", "c", "d"].iter().enumerate() {
+        for year in 2019..=2023u32 {
+            let q = (year as i64 - 2021).pow(2);
+            let y = (school * 3) as i64 + q * 2 + (year as i64 * 7 + school as i64 * 5) % 4;
+            data.push_str(&format!("{name},{year},{},{q},{y}\n", year * year));
+        }
+    }
+    let ds = csv(&data);
+    let fit = ds.ols(&with_effects(model("y", &["ano", "ano2"]), &["escola"])).unwrap();
+    assert!(fit.collinear.is_empty(), "{:?}", fit.collinear);
+    let centred = ds.ols(&with_effects(model("y", &["ano", "q"]), &["escola"])).unwrap();
+    let (got, want) = (coefficient(&fit, "ano2"), coefficient(&centred, "q"));
+    assert!((got.estimate - want.estimate).abs() < 1e-6 * want.estimate.abs(), "{} {}", got.estimate, want.estimate);
+    let (got, want) = (got.se.unwrap(), want.se.unwrap());
+    assert!((got - want).abs() < 1e-6 * want, "{got} {want}");
+}
+
+#[test]
+fn coefficient_names_cannot_clash() {
+    let ds = csv("q,q2,y\n1,5,2\n2,3,4\n3,8,5\n1,1,3\n2,9,9\n3,2,4\n");
+    refused(ds.ols(&model("y", &["factor(q)", "q2"])), "q2");
+}
+
+#[test]
+fn repeated_fixed_effect_is_refused() {
+    let ds = csv(B);
+    refused(ds.ols(&with_effects(model("y", &["x"]), &["id", "id"])), "id");
+    refused(ds.ols(&with_effects(model("y", &["x"]), &["id^x", "x ^ id"])), "repeated");
+}
+
+#[test]
+fn response_cannot_be_factor_or_term() {
+    refused(csv(A).ols(&model("factor(y)", &["x"])), "factor(y)");
+    refused(csv(A).ols(&model("y", &["x", "factor(y)"])), "factor(y)");
 }

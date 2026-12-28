@@ -113,7 +113,7 @@ O resultado tem `coefficients` (nome => `estimate`, `se`, `t`, `p`), `n`, `r2`, 
 - **Erros padrão** agrupados quando há `cluster` (correção de amostra pequena dos padrões do `fixest`), `iid` sem ele. `se`, `t` e `p` são `null` quando não podem ser calculados, por exemplo `t` em um ajuste perfeito.
 - **Termos colineares** são descartados. O datastat também descarta colunas colineares a menos de arredondamento, que o `fixest` pode manter com erro padrão sem sentido.
 - **`olsSplit`:** um grupo que não pode ser estimado vem como `['error' => mensagem]`; erros na chamada lançam exceção. O número de grupos é limitado por `maxGroups`.
-- No máximo 1.000 coeficientes.
+- No máximo 1.000 coeficientes e 200 milhões de valores (linhas × coeficientes, 1,6 GB fora do `memory_limit` do PHP). Colunas com muitos níveis vão em `fixedEffects`.
 - Nos dados de validação, estimativas, erros padrão e valores p batem com o `fixest` 0.13.2 dentro de 1e-6 relativo.
 
 ## Diferenças em relação ao pandas

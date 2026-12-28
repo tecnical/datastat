@@ -22,7 +22,7 @@ foreach ($schools as $school) {
 }
 
 $out = fopen("$dir/panel.csv", 'w');
-fputcsv($out, ['aprovado', 'horas', 'horas_dobro', 'renda', 'turno', 'escola', 'ano', 'professor', 'bairro', 'rede'], escape: '');
+fputcsv($out, ['aprovado', 'horas', 'horas_dobro', 'renda', 'turno', 'escola', 'ano', 'professor', 'bairro', 'rede', 'ano2'], escape: '');
 for ($row = 0; $row < 3000; $row++) {
     // Duas escolas e professores de uma linha só: singletons.
     $school = $row < 2 ? "unica$row" : $pick($schools);
@@ -44,6 +44,7 @@ for ($row = 0; $row < 3000; $row++) {
             $line[$i] = '';
         }
     }
+    $line[] = $line[6] === '' ? '' : $line[6] ** 2;
     fputcsv($out, $line, escape: '');
 }
 fclose($out);
