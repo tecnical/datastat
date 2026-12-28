@@ -140,11 +140,11 @@ fn check(data: &Dataset, model: &Model, used: &[bool]) -> Result<(), Error> {
         }
     }
     // A resposta tem que ser numérica; um termo de texto vira categorias.
-    response.values(data)?;
+    data.numeric(response.column)?;
 
     for term in &terms {
         if !term.categorical(data)? {
-            term.values(data)?;
+            data.numeric(term.column)?;
         }
     }
     let grouping = effect_columns.into_iter().chain(model.cluster.as_deref());
@@ -196,8 +196,8 @@ fn fit(
         return Err(fail("no observations left"));
     }
 
-    let y_all = response.values(data)?;
-    let y: Vec<f64> = rows.iter().map(|&r| y_all[r]).collect();
+    let y_all = data.numeric(response.column)?;
+    let y: Vec<f64> = rows.iter().map(|&r| response.value(y_all[r])).collect();
     let mut regressors = Vec::new();
     let mut single_level = Vec::new();
     if effects.is_empty() {
@@ -237,23 +237,17 @@ fn fit(
         // Uma coluna por item, e a resposta por último. Centradas antes: uma coluna de nível
         // alto (ano²) não pode parecer colinear, nem afrouxar o limite de convergência.
         columns.push(y);
-        let mut done = threads::map(columns, threads, |column| {
+        let done = threads::try_map(columns, threads, |column| {
             let centred = centre(&column);
             drop(column);
-            (dot(&centred, &centred), absorb::absorb(&centred, &effects))
+            Ok((dot(&centred, &centred), absorb::absorb(&centred, &effects)?))
         })?;
-        let response = done.pop();
-        // Os erros são lidos na ordem das colunas: o primeiro é o mesmo com uma thread.
-        columns = Vec::with_capacity(done.len());
-        scales.clear();
-        for (scale, column) in done {
-            scales.push(scale);
-            columns.push(column?);
-        }
-        let Some((_, response)) = response else {
+        (scales, columns) = done.into_iter().unzip();
+        scales.pop();
+        let Some(response) = columns.pop() else {
             return Err(Error::Internal("the response was not absorbed".into()));
         };
-        (response?, COLLINEAR_ABSORBED)
+        (response, COLLINEAR_ABSORBED)
     };
 
     let solution = least_squares(columns, &scales, &within, tolerance);
@@ -324,7 +318,8 @@ fn fit(
 
 /// Teto de colunas da matriz de um grupo, contando a resposta e o intercepto.
 /// Um termo categórico vale seus níveis em todas as linhas, menos a referência: nenhum grupo
-/// tem mais que isso.
+/// tem mais que isso. É um teto folgado: uma categoria com muitos níveis no arquivo e poucos
+/// em cada grupo faz os grupos grandes rodarem um de cada vez, sem mudar o resultado.
 fn width(data: &Dataset, model: &Model, rows: &[usize]) -> Result<usize, Error> {
     let mut columns = 2;
     for term in model.terms.iter().map(|t| design::parse(t)) {

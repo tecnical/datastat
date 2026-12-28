@@ -44,13 +44,14 @@ impl Term<'_> {
         Ok(self.kind == Kind::Factor || (self.kind == Kind::Plain && text))
     }
 
-    /// Valor numérico do termo em cada linha; `NaN` onde não há.
-    pub fn values(&self, data: &Dataset) -> Result<Vec<f64>, Error> {
-        let values = data.numeric(self.column)?;
-        Ok(match self.kind {
-            Kind::Plain | Kind::Factor => values.to_vec(),
-            Kind::Log => values.iter().map(|&v| if v > 0.0 { v.ln() } else { f64::NAN }).collect(),
-        })
+    /// O valor do termo a partir do valor da coluna; `NaN` onde não há. Lido linha a linha:
+    /// copiar a coluna inteira em cada grupo de `olsSplit` custaria memória fora do orçamento.
+    pub fn value(&self, value: f64) -> f64 {
+        match self.kind {
+            Kind::Plain | Kind::Factor => value,
+            Kind::Log if value > 0.0 => value.ln(),
+            Kind::Log => f64::NAN,
+        }
     }
 }
 
@@ -61,8 +62,8 @@ pub(super) fn require(used: &mut [bool], data: &Dataset, term: &Term) -> Result<
             used.iter_mut().zip(codes).for_each(|(u, &c)| *u &= c != crate::load::MISSING);
         }
         _ => {
-            let values = term.values(data)?;
-            used.iter_mut().zip(values).for_each(|(u, v)| *u &= !v.is_nan());
+            let values = data.numeric(term.column)?;
+            used.iter_mut().zip(values).for_each(|(u, &v)| *u &= !term.value(v).is_nan());
         }
     }
     Ok(())
@@ -148,8 +149,8 @@ pub(super) fn regressors(
         if room == 0 {
             return Err(full());
         }
-        let all = term.values(data)?;
-        let values = rows.iter().map(|&r| all[r]).collect();
+        let all = data.numeric(term.column)?;
+        let values = rows.iter().map(|&r| term.value(all[r])).collect();
         return Ok(vec![Regressor { name: term.name.to_string(), values }]);
     }
     let levels = levels(data, term.column, rows)?;
