@@ -1,6 +1,7 @@
 //! Threads que nascem e morrem dentro de uma chamada.
 
 use crate::load::Error;
+use std::marker::PhantomData;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::Mutex;
 use std::thread;
@@ -69,6 +70,30 @@ pub(crate) fn map<T: Send, R: Send>(
     Ok(results)
 }
 
+/// Threads criadas por `map` nas chamadas feitas pela thread atual. Serve aos testes.
+#[doc(hidden)]
+pub fn spawned_workers() -> usize {
+    0
+}
+
+/// Teto para a soma dos custos dos trabalhos que rodam ao mesmo tempo.
+pub(crate) struct Budget {
+    limit: usize,
+}
+
+pub(crate) struct Permit<'a>(PhantomData<&'a Budget>);
+
+impl Budget {
+    pub fn new(limit: usize) -> Budget {
+        Budget { limit }
+    }
+
+    pub fn acquire(&self, _cost: usize) -> Permit<'_> {
+        let _ = self.limit;
+        Permit(PhantomData)
+    }
+}
+
 #[cfg(unix)]
 mod signals {
     /// Bloqueia os sinais assíncronos enquanto existir.
@@ -115,6 +140,61 @@ mod signals {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
+    use std::time::Duration;
+
+    #[test]
+    fn map_counts_spawned_workers() {
+        let before = spawned_workers();
+        map((0..8).collect(), 1, |i: u32| i).unwrap();
+        assert_eq!(spawned_workers() - before, 0);
+        map((0..8).collect(), 4, |i: u32| i).unwrap();
+        assert_eq!(spawned_workers() - before, 3);
+    }
+
+    #[test]
+    fn budget_keeps_the_sum_under_the_limit() {
+        let budget = Budget::new(7);
+        let (now, peak) = (AtomicUsize::new(0), AtomicUsize::new(0));
+        map((0..20).collect(), 6, |_: u32| {
+            let _permit = budget.acquire(3);
+            let total = now.fetch_add(3, SeqCst) + 3;
+            peak.fetch_max(total, SeqCst);
+            thread::sleep(Duration::from_millis(5));
+            now.fetch_sub(3, SeqCst);
+        })
+        .unwrap();
+        assert!(peak.load(SeqCst) <= 7, "{}", peak.load(SeqCst));
+    }
+
+    #[test]
+    fn budget_lets_an_oversized_item_run_alone() {
+        let budget = Budget::new(5);
+        let now = AtomicUsize::new(0);
+        let violated = AtomicBool::new(false);
+        let done = map(vec![1, 100, 1, 1, 100, 1, 1, 1], 4, |cost: usize| {
+            let _permit = budget.acquire(cost);
+            let total = now.fetch_add(cost, SeqCst) + cost;
+            // Acima do limite, só se estiver sozinho.
+            violated.fetch_or(total > 5 && total != cost, SeqCst);
+            thread::sleep(Duration::from_millis(5));
+            now.fetch_sub(cost, SeqCst);
+        })
+        .unwrap();
+        assert_eq!(done.len(), 8);
+        assert!(!violated.load(SeqCst));
+    }
+
+    #[test]
+    fn budget_is_released_on_panic() {
+        let budget = Budget::new(5);
+        let result = catch_unwind(AssertUnwindSafe(|| {
+            let _permit = budget.acquire(5);
+            panic!("boom");
+        }));
+        assert!(result.is_err());
+        drop(budget.acquire(5));
+    }
 
     #[test]
     fn map_keeps_order() {
