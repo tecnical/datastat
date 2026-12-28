@@ -2,11 +2,11 @@
 
 mod load;
 mod stats;
+mod threads;
 mod econometrics;
 mod survey;
 
 pub use econometrics::{Coefficient, Fit, Model, Split};
-pub use load::{
-    allowed_threads, ceiling_from_ini, Column, Dataset, Encoding, Error, Options, MISSING,
-};
+pub use load::{Column, Dataset, Encoding, Error, Options, MISSING};
+pub use threads::{allowed_threads, ceiling_from_ini};
 pub use stats::{Describe, Group, Matrix, Regression};

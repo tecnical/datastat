@@ -1,15 +1,13 @@
 mod reader;
 mod split;
-mod threads;
 
+use crate::threads;
 use reader::{lines_at, scan, Fields, Stop};
 use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::fs::File;
 use std::ops::ControlFlow;
 use std::path::Path;
-
-pub use threads::{allowed_threads, ceiling_from_ini};
 
 /// Código de texto que representa célula vazia.
 pub const MISSING: u32 = u32::MAX;

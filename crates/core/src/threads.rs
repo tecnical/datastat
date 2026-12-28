@@ -1,11 +1,11 @@
 //! Threads que nascem e morrem dentro de uma chamada.
 
-use super::Error;
+use crate::load::Error;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::Mutex;
 use std::thread;
 
-pub(super) fn available() -> usize {
+pub(crate) fn available() -> usize {
     thread::available_parallelism().map_or(1, |n| n.get())
 }
 
@@ -30,7 +30,7 @@ pub fn ceiling_from_ini(value: Option<&str>) -> usize {
 
 /// Aplica `work` a cada item em até `threads` threads; os resultados saem na ordem dos itens.
 /// A thread principal também trabalha, e sozinha se não for possível criar outras.
-pub(super) fn map<T: Send, R: Send>(
+pub(crate) fn map<T: Send, R: Send>(
     items: Vec<T>,
     threads: usize,
     work: impl Fn(T) -> R + Sync,

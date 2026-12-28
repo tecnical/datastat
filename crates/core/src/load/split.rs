@@ -1,7 +1,8 @@
 //! Palpite de onde cortar o arquivo. Quem prova cada corte é a leitura do trecho anterior.
 
 use super::reader::{read_at, skip_breaks, Source, Stop};
-use super::{io_error, threads, Error};
+use super::{io_error, Error};
+use crate::threads;
 use std::fs::File;
 use std::io::{BufRead, BufReader};
 
