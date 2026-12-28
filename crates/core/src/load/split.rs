@@ -64,6 +64,11 @@ pub(super) fn cuts(
     Ok(cuts)
 }
 
+/// A amostra, do começo dos dados, indica muito mais linhas do que `max_rows` permite?
+fn over_limit(_sample: &[u8], _bytes: u64, _max_rows: usize) -> bool {
+    false
+}
+
 fn quotes(file: &File, start: u64, end: u64) -> Result<u64, Error> {
     let mut reader = BufReader::with_capacity(64 * 1024, Source { file, position: start, end });
     let mut count = 0u64;
@@ -138,16 +143,29 @@ mod tests {
     #[test]
     fn cut_skips_newlines_inside_quotes() {
         let content = b"a\n\"x\ny\"\nz\n";
+        let mut found = 0;
         for pieces in 2..=content.len() {
             let cuts = cuts_of("quotes", content, pieces);
             assert!(cuts.iter().all(|cut| content[cut.at as usize] != b'y'), "{pieces}: {cuts:?}");
+            found += cuts.len();
         }
+        assert!(found > 0);
     }
 
     #[test]
     fn cut_lands_after_crlf_and_blank_lines() {
         let cuts = cuts_of("crlf", b"a\r\n\r\nb\r\n", 4);
         assert_eq!(cuts, vec![Stop { low: 1, at: 5 }]);
+    }
+
+    #[test]
+    fn a_file_far_over_max_rows_is_not_split() {
+        let sample = b"aaaaaaaaa\n".repeat(100); // 10 bytes por linha
+        assert!(over_limit(&sample, 10_000_000, 1000));
+        assert!(!over_limit(&sample, 10_000_000, 1_000_000));
+        assert!(!over_limit(&sample, 10_000_000, 600_000)); // margem de 2 vezes
+        assert!(!over_limit(b"sem quebra", 10_000_000, 1));
+        assert!(!over_limit(b"", 10_000_000, 1));
     }
 
     #[test]

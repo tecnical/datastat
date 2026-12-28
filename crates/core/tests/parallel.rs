@@ -237,3 +237,35 @@ fn blank_lines_longer_than_a_record_limit() {
     let actual = snapshot(load(csv.as_str(), split(Options::default(), 1 << 20)));
     assert_eq!(actual, expected);
 }
+
+#[test]
+fn quoted_line_breaks_stay_parallel() {
+    let mut csv = String::from("id,note\n");
+    for i in 0..500 {
+        csv += &format!("{i},\"a\nb\"\n");
+    }
+    same(&csv);
+    assert!(chunks_of(&csv, 256) > 1);
+}
+
+#[test]
+fn windows_1252_and_no_quoting_stay_parallel() {
+    let csv = rows(500, "\n");
+    let cases = [
+        Options { encoding: Encoding::Windows1252, ..Options::default() },
+        Options { quoting: false, ..Options::default() },
+    ];
+    for opts in cases {
+        assert!(load(csv.as_str(), split(opts, 256)).unwrap().parallel_chunks() > 1);
+    }
+}
+
+#[test]
+fn record_over_the_limit_with_several_threads() {
+    let mut csv = rows(100_000, "\n");
+    csv += &format!("1,{},2.5\n", "x".repeat(16 * 1024 * 1024));
+    csv += "2,n2,2.5\n";
+    let expected = snapshot(load(csv.as_str(), Options::default()));
+    assert!(expected.is_err());
+    assert_eq!(snapshot(load(csv.as_str(), split(Options::default(), 1 << 20))), expected);
+}

@@ -336,3 +336,14 @@ fn record_limit_counts_the_record_itself() {
         }
     }
 }
+
+/// Arquivos de `/proc` informam tamanho zero, mas têm conteúdo.
+#[cfg(target_os = "linux")]
+#[test]
+fn file_reporting_size_zero_is_read() {
+    let path = std::path::Path::new("/proc/version");
+    for threads in [1, 4] {
+        let opts = Options { header: false, threads, ..Options::default() };
+        assert_eq!(Dataset::from_path(path, &opts).unwrap().row_count(), 1);
+    }
+}

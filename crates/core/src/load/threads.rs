@@ -19,6 +19,11 @@ pub fn allowed_threads(requested: usize, ceiling: usize) -> usize {
     }
 }
 
+/// Teto a partir do texto de `datastat.threads`.
+pub fn ceiling_from_ini(value: Option<&str>) -> usize {
+    value.and_then(|v| v.trim().parse().ok()).unwrap_or(0)
+}
+
 /// Aplica `work` a cada item em até `threads` threads; os resultados saem na ordem dos itens.
 /// A thread principal também trabalha, e sozinha se não for possível criar outras.
 pub(super) fn map<T: Send, R: Send>(
@@ -127,6 +132,14 @@ mod tests {
         let cases = [((0, 0), 0), ((8, 2), 2), ((1, 0), 1), ((4, 0), 4)];
         for ((requested, ceiling), expected) in cases {
             assert_eq!(allowed_threads(requested, ceiling), expected, "{requested} {ceiling}");
+        }
+    }
+
+    #[test]
+    fn invalid_ini_value_means_one_thread() {
+        let cases = [(None, 0), (Some(""), 0), (Some("0"), 0), (Some(" 4 "), 4)];
+        for (value, expected) in cases.into_iter().chain([(Some("-1"), 1), (Some("abc"), 1)]) {
+            assert_eq!(ceiling_from_ini(value), expected, "{value:?}");
         }
     }
 
