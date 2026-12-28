@@ -2,7 +2,7 @@
 
 mod common;
 use common::*;
-use datastat_core::{spawned_workers, Dataset, Options};
+use datastat_core::{spawned_workers, Dataset, Model, Options};
 use std::fmt::Debug;
 
 fn read(csv: &str, threads: usize) -> Dataset {
@@ -77,4 +77,52 @@ fn polychoric_with_undefined_pairs_is_the_same() {
 #[test]
 fn polychoric_uses_workers() {
     uses_workers(&survey(), |d| d.polychoric_matrix(&names(&ITEMS), true));
+}
+
+/// Painel com dois efeitos fixos cruzados, categoria, cluster, vazios e singletons.
+fn panel() -> String {
+    let mut csv = String::from("y,x,cat,f1,f2,cl\n");
+    for i in 0..4000usize {
+        let x = ((i * 37) % 101) as f64 / 10.0;
+        let noise = ((i * 13) % 17) as f64 / 7.0;
+        let y = 0.5 * x + (i % 7) as f64 * 0.3 + (i % 97 % 5) as f64 * 0.2 + noise;
+        let x = if i % 211 == 0 { String::new() } else { x.to_string() };
+        let f1 = if i % 503 == 0 { format!("u{i}") } else { format!("a{}", i % 97) };
+        csv += &format!("{y},{x},c{},{f1},b{},g{}\n", i % 4, (i * 31) % 53, i % 40);
+    }
+    csv
+}
+
+fn panel_model(effects: &[&str], cluster: Option<&str>) -> Model {
+    Model {
+        response: "y".into(),
+        terms: names(&["x", "cat"]),
+        fixed_effects: names(effects),
+        cluster: cluster.map(String::from),
+        remove_singletons: true,
+        ..Model::default()
+    }
+}
+
+#[test]
+fn ols_with_fixed_effects_is_the_same_with_threads() {
+    let csv = panel();
+    let fit = read(&csv, 1).ols(&panel_model(&["f1", "f2"], Some("cl"))).unwrap();
+    assert!(fit.singletons > 0 && fit.missing > 0);
+    for effects in [vec!["f1"], vec!["f1", "f2"]] {
+        for cluster in [None, Some("cl")] {
+            same(&csv, |d| d.ols(&panel_model(&effects, cluster)));
+        }
+    }
+}
+
+#[test]
+fn ols_uses_workers() {
+    uses_workers(&panel(), |d| d.ols(&panel_model(&["f1", "f2"], None)));
+}
+
+#[test]
+fn tiny_data_with_all_threads() {
+    let csv = "y,x,cat\n1,1,a\n2,2,a\n4,3,b\n5,5,b\n";
+    same(csv, |d| d.ols(&panel_model(&["cat"], None)));
 }
