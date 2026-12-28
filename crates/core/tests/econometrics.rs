@@ -368,3 +368,40 @@ fn response_cannot_be_factor_or_term() {
     refused(csv(A).ols(&model("factor(y)", &["x"])), "factor(y)");
     refused(csv(A).ols(&model("y", &["x", "factor(y)"])), "factor(y)");
 }
+
+/// A média de dez vezes 0,1 não é 0,1: a variação que sobra é só arredondamento.
+#[test]
+fn ols_constant_response_has_no_r2() {
+    let mut data = String::from("y,x\n");
+    for i in 0..10 {
+        data += &format!("0.1,{i}\n");
+    }
+    let fit = csv(&data).ols(&model("y", &["x"])).unwrap();
+    assert_eq!((fit.r2, fit.adj_r2), (None, None));
+}
+
+/// Cada grupo de `olsSplit` é a regressão só com as linhas dele, inclusive quando as categorias
+/// têm muito mais níveis no arquivo inteiro do que no grupo.
+#[test]
+fn ols_split_matches_ols_of_each_group() {
+    let header = "s,y,x,c\n";
+    let row = |i: usize| {
+        let x = if i % 31 == 0 { String::new() } else { ((i * 37) % 101).to_string() };
+        format!("{},{},{x},n{:03}\n", i % 20, (i * 13) % 17, (i % 20) * 10 + i % 3)
+    };
+    let all = header.to_string() + &(0..600).map(row).collect::<String>();
+    let mut with_cluster = model("y", &["x"]);
+    with_cluster.cluster = Some("c".into());
+    let mut with_effect = model("y", &["x"]);
+    with_effect.fixed_effects = names(&["c"]);
+    for m in [model("y", &["x", "c"]), with_cluster, with_effect] {
+        let split = csv(&all).ols_split("s", &m, 100).unwrap();
+        assert_eq!(split.len(), 20);
+        for (group, (key, fit)) in split.into_iter().enumerate() {
+            assert_eq!(key, group.to_string());
+            let rows = (0..600).filter(|i| i % 20 == group).map(row).collect::<String>();
+            let alone = csv(&(header.to_string() + &rows)).ols(&m);
+            assert_eq!(format!("{fit:?}"), format!("{alone:?}"), "grupo {group}");
+        }
+    }
+}

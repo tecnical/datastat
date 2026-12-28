@@ -347,3 +347,25 @@ fn file_reporting_size_zero_is_read() {
         assert_eq!(Dataset::from_path(path, &opts).unwrap().row_count(), 1);
     }
 }
+
+#[test]
+fn decimal_comma_longer_than_the_stack_buffer() {
+    let long = format!("1{},5", "0".repeat(80));
+    let ds = load(format!("v;w\n{long};1\n"), comma()).unwrap();
+    assert_eq!(numbers(&ds, "v"), vec![1.000000000000000e80]);
+}
+
+#[test]
+fn windows_1252_every_byte_above_ascii() {
+    let opts = Options { encoding: Encoding::Windows1252, ..Options::default() };
+    let mut content = b"v\n".to_vec();
+    for byte in 0x80..=0xffu8 {
+        content.extend([b'a', byte, b'\n']);
+    }
+    let levels = dict(&load(content, opts).unwrap(), "v");
+    assert_eq!(levels.len(), 128);
+    assert_eq!(levels[0], "a€");
+    // 0x81 não tem caractere próprio no Windows-1252: vira o controle de mesmo número.
+    assert_eq!(levels[1], "a\u{81}");
+    assert_eq!(levels[127], "aÿ");
+}
