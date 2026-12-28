@@ -6,7 +6,7 @@ mod solve;
 mod vcov;
 
 use crate::load::{Dataset, Error};
-use crate::threads;
+use crate::threads::{self, Budget};
 use design::{fail, Regressor};
 use solve::{dot, least_squares};
 use statrs::distribution::{ContinuousCDF, StudentsT};
@@ -80,16 +80,17 @@ impl Dataset {
         }
         let mut members = vec![Vec::new(); groups];
         rows.iter().zip(&levels.codes).for_each(|(&row, &group)| members[group].push(row));
-        Ok(levels
-            .labels
-            .into_iter()
-            .zip(members)
-            .map(|(label, rows)| {
-                let mut used = vec![false; self.row_count()];
-                rows.iter().for_each(|&row| used[row] = true);
-                (label, fit(self, model, used, 1))
-            })
-            .collect())
+        // Os grupos que rodam ao mesmo tempo dividem o limite de valores de uma regressão.
+        let width = width(self, model, &rows)?;
+        let budget = Budget::new(MAX_VALUES);
+        let inner = if groups > 1 { 1 } else { self.threads() };
+        let fits = threads::map(members, self.threads(), |rows| {
+            let _permit = budget.acquire(rows.len().saturating_mul(width));
+            let mut used = vec![false; self.row_count()];
+            rows.iter().for_each(|&row| used[row] = true);
+            fit(self, model, used, inner)
+        })?;
+        Ok(levels.labels.into_iter().zip(fits).collect())
     }
 }
 
@@ -322,8 +323,22 @@ fn fit(
 }
 
 /// Teto de colunas da matriz de um grupo, contando a resposta e o intercepto.
-fn width(_data: &Dataset, _model: &Model, _rows: &[usize]) -> Result<usize, Error> {
-    Ok(0)
+/// Um termo categórico vale seus níveis em todas as linhas, menos a referência: nenhum grupo
+/// tem mais que isso.
+fn width(data: &Dataset, model: &Model, rows: &[usize]) -> Result<usize, Error> {
+    let mut columns = 2;
+    for term in model.terms.iter().map(|t| design::parse(t)) {
+        columns += if term.categorical(data)? {
+            let mut used = vec![false; data.row_count()];
+            rows.iter().for_each(|&row| used[row] = true);
+            design::require(&mut used, data, &term)?;
+            let filled: Vec<usize> = rows.iter().copied().filter(|&row| used[row]).collect();
+            design::levels(data, term.column, &filled)?.labels.len().saturating_sub(1)
+        } else {
+            1
+        };
+    }
+    Ok(columns.min(MAX_COEFFICIENTS + 1))
 }
 
 /// Quantas colunas ainda cabem na matriz, dadas as linhas e as já usadas.
