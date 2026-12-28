@@ -29,5 +29,7 @@ for pair in datastat:bench-data python:python r:r; do
     docker compose run --rm -T -v datastat_bench:/data:ro "$service" sh bench/compare/measure.sh "$tool" "$reps" "$out/results.jsonl"
 done
 
-docker compose run --rm -T python python bench/compare/report.py "$out/results.jsonl" >"$out/results.md"
+# O compose pode escrever o log do build na saída: fica só o que vem a partir da primeira tabela.
+docker compose run --rm -T python python bench/compare/report.py "$out/results.jsonl" >"$out/results.raw"
+sed -n '/^### /,$p' "$out/results.raw" >"$out/results.md"
 echo "tabelas em $out/results.md"
