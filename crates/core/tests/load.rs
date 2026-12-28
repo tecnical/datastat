@@ -1,6 +1,6 @@
 mod common;
 use common::*;
-use datastat_core::{Column, Encoding, Error, Options};
+use datastat_core::{Column, Dataset, Encoding, Error, Options};
 
 fn comma() -> Options {
     Options { delimiter: b';', decimal: b',', ..Options::default() }
