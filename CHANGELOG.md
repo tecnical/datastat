@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.4.0 - unreleased
+## 0.4.0 - 2026-12-27
 
 - `econometrics()`: `ols` and `olsSplit`, linear regression with categorical variables, fixed effects and clustered standard errors, checked against R's `fixest`.
 
