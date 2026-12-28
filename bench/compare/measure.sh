@@ -35,7 +35,7 @@ for file in /data/*.csv; do
             while [ $i -lt "$reps" ]; do
                 i=$((i + 1))
                 case $tool in
-                    datastat) set -- php -d memory_limit=-1 bench/compare/datastat.php "$task" "$file" ;;
+                    datastat) set -- php -d memory_limit=-1 bench/compare/datastat.php "$task" "$file" "$count" ;;
                     python) set -- python bench/compare/python.py "$task" "$file" ;;
                     r) set -- Rscript bench/compare/r.R "$task" "$file" "$count" ;;
                 esac
