@@ -209,7 +209,7 @@ pub(super) fn scan(
                 decoded.resize_with(record.len(), String::new);
                 for (buffer, bytes) in decoded.iter_mut().zip(&record) {
                     buffer.clear();
-                    buffer.push_str(&encoding_rs::WINDOWS_1252.decode_without_bom_handling(bytes).0);
+                    decode_windows_1252(bytes, buffer);
                 }
                 visit(&Fields { values: Values::Decoded(&decoded), is_first }, offset, is_header)?
             }
@@ -224,6 +224,15 @@ pub(super) fn scan(
             }
         }
     }
+}
+
+/// Decodifica para dentro de `buffer`, que é reaproveitado: nenhuma alocação por campo depois
+/// que ele tem tamanho.
+fn decode_windows_1252(bytes: &[u8], buffer: &mut String) {
+    let mut decoder = encoding_rs::WINDOWS_1252.new_decoder_without_bom_handling();
+    // O decodificador não aumenta o `String`: o espaço é reservado antes.
+    buffer.reserve(decoder.max_utf8_buffer_length(bytes.len()).unwrap_or(usize::MAX));
+    let _ = decoder.decode_to_string(bytes, buffer, true);
 }
 
 enum Values<'a> {
