@@ -77,7 +77,7 @@ Grouped by class, in alphabetical order. The [API page](docs/en/api.md) says how
 
 At 1 million rows datastat used about 9x less memory than plain PHP loading arrays, and was around 3x faster. Plain PHP reading line by line uses less memory than datastat (but computes no quartiles). Every column is loaded unless you pass `columns`. See the [benchmark](bench/RESULTS.md).
 
-Against pandas and R (10 million rows, 6 CPUs), datastat is **slower** at simple operations (2.8 to 3.0 s against 0.6 to 1.0 s: it reads the CSV on one core), uses less memory, is faster than R at polychoric correlation, and at fixed effects regression sits between `fixest` (5.6 s) and `pyfixest` (11.9 s), at 9.7 s.
+Against pandas and R (10 million rows, 6 CPUs), with `'threads' => 0` datastat is in the same range at simple operations (0.7 to 0.8 s against 0.6 to 1.1 s). On one core, the default, it is about 2x slower than R (1.8 to 2.0 s): only reading the file is parallel. It uses less memory, is faster than R at polychoric correlation, and at fixed effects regression matches `fixest` (5.7 s against 5.8 s; `pyfixest` 14.4 s).
 
 ## Contributing
 
