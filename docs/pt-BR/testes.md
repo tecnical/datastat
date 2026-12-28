@@ -50,6 +50,12 @@ O GeoNames é atualizado diariamente, então contagens e resultados mudam com o 
 
 ## Benchmarks
 
+Contra pandas e R, no host, na raiz do repositório e com a máquina livre (`smoke` confere os scripts com 10 mil linhas):
+
+```bash
+sh bench/compare/run.sh
+```
+
 ```bash
 docker compose run --rm php85 sh bench/run.sh        # sintético: 100 mil, 1 e 10 milhões de linhas
 docker compose run --rm php85 sh bench/geonames.sh   # baixa cerca de 400 MB, usa cerca de 2 GB em disco

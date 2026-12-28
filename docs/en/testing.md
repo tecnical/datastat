@@ -50,6 +50,12 @@ GeoNames is updated daily, so row counts and results change over time.
 
 ## Benchmarks
 
+Against pandas and R, run on the host from the repository root with the machine idle (`smoke` checks the scripts with 10 thousand rows):
+
+```bash
+sh bench/compare/run.sh
+```
+
 ```bash
 docker compose run --rm php85 sh bench/run.sh        # synthetic: 100k, 1M, 10M rows
 docker compose run --rm php85 sh bench/geonames.sh   # downloads about 400 MB, needs about 2 GB of disk

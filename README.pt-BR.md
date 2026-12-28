@@ -77,6 +77,8 @@ Agrupadas por classe, em ordem alfabética. A [página da API](docs/pt-BR/api.md
 
 Com 1 milhão de linhas, o datastat usou cerca de 9x menos memória que PHP puro carregando arrays e foi cerca de 3x mais rápido. PHP puro lendo linha a linha gasta menos memória que o datastat (mas não calcula quartis). Todas as colunas são carregadas, a menos que você informe `columns`. Veja o [benchmark](bench/RESULTS.md).
 
+Contra pandas e R (10 milhões de linhas, 6 CPUs), o datastat é **mais lento** nas operações simples (2,8 a 3,0 s contra 0,6 a 1,0 s: ele lê o CSV em um só núcleo), usa menos memória, é mais rápido que o R na correlação policórica e, na regressão com efeitos fixos, fica entre o `fixest` (5,6 s) e o `pyfixest` (11,9 s), com 9,7 s.
+
 ## Contribuições
 
 Issues e pull requests são bem-vindos. Rode as verificações de [testes](docs/pt-BR/testes.md) antes de abrir.
