@@ -136,7 +136,13 @@ impl Dataset {
             0 => threads::available(),
             n => n.min(MAX_PIECES),
         };
-        let cuts = split::cuts(&file, len, head.end, pieces(opts, len, workers), opts.quoting, workers)?;
+        // Os cortes são só um palpite: se o arquivo não puder ser lido aqui, a leitura em ordem
+        // decide qual erro vence.
+        let pieces = pieces(opts, len, workers);
+        let cuts = match split::cuts(&file, len, head.end, pieces, opts.quoting, workers) {
+            Err(Error::Io(_)) => Vec::new(),
+            found => found?,
+        };
         let input = Input { file: &file, len, opts, width, selected: &selected };
         let (accepted, parallel_chunks) = input.first_pass(chunks(&cuts), workers)?;
         let rows: usize = accepted.iter().map(|(_, count)| count.rows).sum();

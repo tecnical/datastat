@@ -14,7 +14,7 @@ pub(super) fn available() -> usize {
 pub fn allowed_threads(requested: usize, ceiling: usize) -> usize {
     match (requested, ceiling) {
         (_, 0) => requested,
-        (0, _) => ceiling,
+        (0, _) => available().min(ceiling),
         _ => requested.min(ceiling),
     }
 }

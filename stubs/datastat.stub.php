@@ -21,7 +21,8 @@ final class Dataset
      *     encoding?: 'utf-8'|'windows-1252',
      *     columns?: list<string|int>,
      *     maxRows?: int,
-     *     maxGroups?: int
+     *     maxGroups?: int,
+     *     threads?: int
      * } $options
      * @throws Exception
      */

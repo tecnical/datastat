@@ -7,6 +7,10 @@ use std::io::{BufRead, BufReader};
 
 const BOM: &[u8] = b"\xef\xbb\xbf";
 
+/// Maior trecho de quebras de linha antes de um corte. Acima disso não se corta: o limite de
+/// tamanho de um registro conta essas quebras, e o resultado tem de ser o de uma thread.
+const MAX_BLANK: u64 = 64 * 1024;
+
 /// Cortes crescentes em `(from, len)`, no máximo `pieces - 1`.
 ///
 /// Cada um fica depois do primeiro `\n` que, pela paridade das aspas, está fora de um campo.
@@ -44,12 +48,16 @@ pub(super) fn cuts(
         };
         let at = skip_breaks(file, newline + 1)?;
         let previous = cuts.last().map_or(from, |cut| cut.at);
-        if at <= previous || at >= len || starts_with_bom(file, at)? {
+        if at <= previous || at >= len || at - newline > MAX_BLANK || starts_with_bom(file, at)? {
             continue;
         }
         let mut low = newline;
-        while low > from && matches!(byte_at(file, low - 1)?, Some(b'\r' | b'\n')) {
+        let is_break = |byte| matches!(byte, Some(b'\r' | b'\n'));
+        while low > from && at - low <= MAX_BLANK && is_break(byte_at(file, low - 1)?) {
             low -= 1;
+        }
+        if at - low > MAX_BLANK {
+            continue;
         }
         cuts.push(Stop { low, at });
     }
