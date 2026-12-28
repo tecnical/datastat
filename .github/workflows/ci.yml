@@ -52,3 +52,39 @@ jobs:
           run datastat-r Rscript tests/validate/econometrics/reference.R bench/data/econometrics
           run datastat php tests/validate/econometrics/dump.php bench/data/econometrics
           run python:3-slim python tests/validate/econometrics/compare.py bench/data/econometrics
+
+  # Cobertura das linhas do core. A extensão em si é testada pelos testes em PHP, fora desta conta.
+  coverage:
+    runs-on: ubuntu-latest
+    outputs:
+      percent: ${{ steps.measure.outputs.percent }}
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup component add llvm-tools-preview
+      - uses: taiki-e/install-action@cargo-llvm-cov
+      - id: measure
+        run: |
+          cargo llvm-cov --locked -p datastat-core --json --summary-only --output-path coverage.json
+          echo "percent=$(jq '.data[0].totals.lines.percent | floor' coverage.json)" >> "$GITHUB_OUTPUT"
+
+  # Publica o número do badge no branch `badges`. Separado, para só este job poder escrever
+  # no repositório, sem ações de terceiros.
+  badge:
+    needs: coverage
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - env:
+          PERCENT: ${{ needs.coverage.outputs.percent }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          color=red
+          [ "$PERCENT" -ge 75 ] && color=yellow
+          [ "$PERCENT" -ge 90 ] && color=brightgreen
+          git init -q -b badges badge && cd badge
+          printf '{"schemaVersion":1,"label":"coverage (core)","message":"%s%%","color":"%s"}\n' "$PERCENT" "$color" > coverage.json
+          git add coverage.json
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -qm 'coverage badge'
+          git push -qf "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" badges
