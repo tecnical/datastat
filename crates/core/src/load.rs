@@ -1,16 +1,23 @@
-use csv::{ByteRecord, ReaderBuilder, StringRecord};
-use std::cell::Cell;
+mod reader;
+mod split;
+mod threads;
+
+use reader::{lines_at, scan, Fields, Stop};
 use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::fs::File;
-use std::io::{self, BufRead, BufReader, Read, Seek, SeekFrom};
+use std::ops::ControlFlow;
 use std::path::Path;
+
+pub use threads::allowed_threads;
 
 /// Código de texto que representa célula vazia.
 pub const MISSING: u32 = u32::MAX;
 
-/// Limite de um registro: aspas não fechadas não podem levar o arquivo todo para a memória.
-const MAX_RECORD: usize = 16 * 1024 * 1024;
+/// Abaixo disto, dividir o arquivo custa mais do que rende.
+const PARALLEL_MIN: u64 = 4 * 1024 * 1024;
+
+const MAX_PIECES: usize = 256;
 
 #[derive(Clone, Copy)]
 pub enum Encoding {
@@ -27,6 +34,11 @@ pub struct Options {
     pub encoding: Encoding,
     /// `None` carrega todas as colunas.
     pub columns: Option<Vec<String>>,
+    /// Threads da carga; 0 usa todas as disponíveis.
+    pub threads: usize,
+    /// Só para testes: ignora o tamanho mínimo e corta o arquivo em trechos deste tamanho.
+    #[doc(hidden)]
+    pub chunk_bytes: Option<usize>,
 }
 
 impl Default for Options {
@@ -39,6 +51,8 @@ impl Default for Options {
             max_rows: 5_000_000,
             encoding: Encoding::Utf8,
             columns: None,
+            threads: 1,
+            chunk_bytes: None,
         }
     }
 }
@@ -61,6 +75,8 @@ pub enum Error {
     Empty,
     /// Lista de colunas inválida para a análise pedida.
     Columns { message: String },
+    /// Falha da própria biblioteca.
+    Internal(String),
 }
 
 impl fmt::Display for Error {
@@ -76,6 +92,7 @@ impl fmt::Display for Error {
             Error::DuplicateColumn(c) => write!(f, "duplicate column in header: {c}"),
             Error::Empty => write!(f, "the file is empty"),
             Error::Columns { message } => f.write_str(message),
+            Error::Internal(message) => f.write_str(message),
         }
     }
 }
@@ -87,121 +104,63 @@ pub struct Dataset {
     names: Vec<String>,
     columns: Vec<Column>,
     rows: usize,
+    threads: usize,
+    parallel_chunks: usize,
 }
 
 impl Dataset {
     /// Lê em duas passagens: a primeira define o tipo das colunas, a segunda carrega.
+    /// Com várias threads, cada passagem divide o arquivo em trechos.
     pub fn from_path(path: &Path, opts: &Options) -> Result<Dataset, Error> {
         let meta = std::fs::metadata(path).map_err(io_error)?;
         if !meta.is_file() {
             return Err(Error::Io("the path is not a regular file".into()));
         }
 
-        // Um único descritor para as duas passagens: trocar o arquivo no caminho não mistura dados.
+        // Um único descritor para tudo: trocar o arquivo no caminho não mistura dados.
         let file = File::open(path).map_err(io_error)?;
-        let mut names: Vec<String> = Vec::new();
-        let mut text_offset: Vec<Option<u64>> = Vec::new();
-        // Posições, dentro do registro, das colunas carregadas.
-        let mut selected: Vec<usize> = Vec::new();
-        let mut rows = 0usize;
-        let mut started = false;
-        scan(&file, opts, |fields, offset, is_header| {
-            if !started {
-                started = true;
-                let all: Vec<String> = if is_header {
-                    (0..fields.len()).map(|i| fields.get(i).to_string()).collect()
-                } else {
-                    (0..fields.len()).map(|i| i.to_string()).collect()
-                };
-                if is_header {
-                    let mut seen = HashSet::new();
-                    if let Some(dup) = all.iter().find(|n| !seen.insert(n.as_str())) {
-                        return Err(Error::DuplicateColumn(dup.clone()));
-                    }
-                }
-                selected = match &opts.columns {
-                    None => (0..all.len()).collect(),
-                    Some(wanted) => {
-                        if let Some(unknown) = wanted.iter().find(|w| !all.contains(w)) {
-                            return Err(Error::UnknownColumn(unknown.clone()));
-                        }
-                        (0..all.len()).filter(|&i| wanted.contains(&all[i])).collect()
-                    }
-                };
-                names = selected.iter().map(|&i| all[i].clone()).collect();
-                text_offset = vec![None; names.len()];
-                if is_header {
-                    return Ok(());
-                }
-            }
-            if rows == opts.max_rows {
-                return Err(Error::TooManyRows { max: opts.max_rows });
-            }
-            rows += 1;
-            for (&index, first) in selected.iter().zip(text_offset.iter_mut()) {
-                let field = fields.get(index);
-                if first.is_none() && !field.is_empty() && number(field, opts.decimal).is_none() {
-                    *first = Some(offset);
-                }
-            }
-            Ok(())
-        })?;
-        if !started {
-            return Err(Error::Empty);
-        }
+        let len = file.metadata().map_err(io_error)?.len();
 
-        let offsets: Vec<u64> = text_offset.iter().flatten().copied().collect();
+        // O primeiro registro define as colunas e a largura, antes de dividir o arquivo.
+        let mut width = None;
+        let mut header = None;
+        let head = scan(&file, len, opts, 0, None, &mut width, |fields, _, is_header| {
+            header = Some(read_header(fields, is_header, opts)?);
+            Ok(ControlFlow::Break(()))
+        })?;
+        let Some((names, selected)) = header else {
+            return Err(Error::Empty);
+        };
+
+        let workers = match opts.threads {
+            0 => threads::available(),
+            n => n.min(MAX_PIECES),
+        };
+        let cuts = split::cuts(&file, len, head.end, pieces(opts, len, workers), opts.quoting, workers)?;
+        let input = Input { file: &file, len, opts, width, selected: &selected };
+        let (accepted, parallel_chunks) = input.first_pass(chunks(&cuts), workers)?;
+        let rows: usize = accepted.iter().map(|(_, count)| count.rows).sum();
+
+        let first_text: Vec<Option<u64>> = (0..names.len())
+            .map(|column| accepted.iter().find_map(|(_, count)| count.first_text[column]))
+            .collect();
+        let offsets: Vec<u64> = first_text.iter().flatten().copied().collect();
         let mut text_lines = lines_at(&file, &offsets)?.into_iter();
-        let mut columns: Vec<Column> = text_offset
+        let mut columns: Vec<Column> = first_text
             .iter()
             .map(|first| match first {
-                None => Column::Numeric(Vec::with_capacity(rows)),
+                None => Column::Numeric(vec![0.0; rows]),
                 Some(_) => Column::Text {
-                    codes: Vec::with_capacity(rows),
+                    codes: vec![0; rows],
                     dict: Vec::new(),
                     first_text_line: text_lines.next().unwrap_or(0),
                 },
             })
             .collect();
-        let mut seen: Vec<HashMap<String, u32>> = names.iter().map(|_| HashMap::new()).collect();
-        let mut loaded = 0usize;
-        scan(&file, opts, |fields, _, is_header| {
-            if is_header {
-                return Ok(());
-            }
-            let changed = || Error::Io("the file changed while being read".into());
-            loaded += 1;
-            if selected.iter().any(|&i| i >= fields.len()) {
-                return Err(changed());
-            }
-            for ((&index, column), codes_by_text) in selected.iter().zip(&mut columns).zip(&mut seen) {
-                let field = fields.get(index);
-                match column {
-                    Column::Numeric(values) => values.push(if field.is_empty() {
-                        f64::NAN
-                    } else {
-                        number(field, opts.decimal).ok_or_else(changed)?
-                    }),
-                    Column::Text { codes, dict, .. } => codes.push(if field.is_empty() {
-                        MISSING
-                    } else if let Some(code) = codes_by_text.get(field) {
-                        *code
-                    } else {
-                        let code = dict.len() as u32;
-                        dict.push(field.to_string());
-                        codes_by_text.insert(field.to_string(), code);
-                        code
-                    }),
-                }
-            }
-            Ok(())
-        })?;
 
-        if loaded != rows {
-            return Err(Error::Io("the file changed while being read".into()));
-        }
+        input.second_pass(&accepted, &mut columns, workers)?;
 
-        Ok(Dataset { names, columns, rows })
+        Ok(Dataset { names, columns, rows, threads: workers, parallel_chunks })
     }
 
     pub fn row_count(&self) -> usize {
@@ -219,171 +178,285 @@ impl Dataset {
             .map(|i| &self.columns[i])
             .ok_or_else(|| Error::UnknownColumn(name.to_string()))
     }
+
+    /// Threads que este `Dataset` pode usar.
+    pub fn threads(&self) -> usize {
+        self.threads
+    }
+
+    /// Trechos lidos em paralelo na carga; 0 quando ela usou uma thread.
+    #[doc(hidden)]
+    pub fn parallel_chunks(&self) -> usize {
+        self.parallel_chunks
+    }
+}
+
+/// Nomes das colunas carregadas e suas posições dentro do registro.
+fn read_header(
+    fields: &Fields<'_>,
+    is_header: bool,
+    opts: &Options,
+) -> Result<(Vec<String>, Vec<usize>), Error> {
+    let all: Vec<String> = if is_header {
+        (0..fields.len()).map(|i| fields.get(i).to_string()).collect()
+    } else {
+        (0..fields.len()).map(|i| i.to_string()).collect()
+    };
+    if is_header {
+        let mut seen = HashSet::new();
+        if let Some(dup) = all.iter().find(|n| !seen.insert(n.as_str())) {
+            return Err(Error::DuplicateColumn(dup.clone()));
+        }
+    }
+    let selected: Vec<usize> = match &opts.columns {
+        None => (0..all.len()).collect(),
+        Some(wanted) => {
+            if let Some(unknown) = wanted.iter().find(|w| !all.contains(w)) {
+                return Err(Error::UnknownColumn(unknown.clone()));
+            }
+            (0..all.len()).filter(|&i| wanted.contains(&all[i])).collect()
+        }
+    };
+    Ok((selected.iter().map(|&i| all[i].clone()).collect(), selected))
+}
+
+fn pieces(opts: &Options, len: u64, workers: usize) -> usize {
+    if workers < 2 {
+        return 1;
+    }
+    match opts.chunk_bytes {
+        Some(size) => (len / size.max(1) as u64).min(64) as usize,
+        None if len < PARALLEL_MIN => 1,
+        None => workers,
+    }
+}
+
+/// Um trecho do arquivo: começa em `start` e vai até `stop`, ou até o fim.
+#[derive(Clone, Copy)]
+struct Chunk {
+    start: u64,
+    stop: Option<Stop>,
+}
+
+fn chunks(cuts: &[Stop]) -> Vec<Chunk> {
+    let starts = std::iter::once(0).chain(cuts.iter().map(|cut| cut.at));
+    let stops = cuts.iter().copied().map(Some).chain(std::iter::once(None));
+    starts.zip(stops).map(|(start, stop)| Chunk { start, stop }).collect()
+}
+
+/// O que a primeira passagem sabe de um trecho.
+struct Count {
+    rows: usize,
+    /// Deslocamento do primeiro texto de cada coluna carregada.
+    first_text: Vec<Option<u64>>,
+    proven: bool,
+}
+
+/// O que todas as threads leem.
+struct Input<'a> {
+    file: &'a File,
+    len: u64,
+    opts: &'a Options,
+    width: Option<usize>,
+    selected: &'a [usize],
+}
+
+impl Input<'_> {
+    fn count(&self, chunk: Chunk, limit: usize) -> Result<Count, Error> {
+        let mut rows = 0;
+        let mut first_text = vec![None; self.selected.len()];
+        let mut width = self.width;
+        let visit = |fields: &Fields<'_>, offset: u64, is_header: bool| -> Result<ControlFlow<()>, Error> {
+            if !is_header {
+                if rows == limit {
+                    return Err(Error::TooManyRows { max: self.opts.max_rows });
+                }
+                rows += 1;
+                for (&index, first) in self.selected.iter().zip(first_text.iter_mut()) {
+                    let field = fields.get(index);
+                    if first.is_none() && !field.is_empty() && number(field, self.opts.decimal).is_none() {
+                        *first = Some(offset);
+                    }
+                }
+            }
+            Ok(ControlFlow::Continue(()))
+        };
+        let scanned =
+            scan(self.file, self.len, self.opts, chunk.start, chunk.stop, &mut width, visit)?;
+        Ok(Count { rows, first_text, proven: scanned.proven })
+    }
+
+    /// Conta os trechos em paralelo e os aceita em ordem. Do primeiro que der erro ou não
+    /// provar o corte em diante, o arquivo é lido em uma thread: erros e linhas são os de sempre.
+    /// Devolve os trechos aceitos e quantos deles foram lidos em paralelo.
+    fn first_pass(
+        &self,
+        chunks: Vec<Chunk>,
+        workers: usize,
+    ) -> Result<(Vec<(Chunk, Count)>, usize), Error> {
+        let max = self.opts.max_rows;
+        let total = chunks.len();
+        let counts = threads::map(chunks.clone(), workers, |chunk| self.count(chunk, max))?;
+        let mut accepted = Vec::with_capacity(total);
+        let mut rows = 0;
+        for (chunk, count) in chunks.into_iter().zip(counts) {
+            match count {
+                Ok(count) if count.proven => {
+                    rows += count.rows;
+                    if rows > max {
+                        return Err(Error::TooManyRows { max });
+                    }
+                    accepted.push((chunk, count));
+                }
+                Err(error) if chunk.stop.is_none() && rows == 0 => return Err(error),
+                _ => {
+                    let parallel = if total > 1 { accepted.len() } else { 0 };
+                    let tail = Chunk { start: chunk.start, stop: None };
+                    let count = self.count(tail, max - rows)?;
+                    accepted.push((tail, count));
+                    return Ok((accepted, parallel));
+                }
+            }
+        }
+        let parallel = if total > 1 { total } else { 0 };
+        Ok((accepted, parallel))
+    }
+
+    /// Cada trecho escreve na sua fatia das colunas; os dicionários são unidos depois.
+    fn second_pass(
+        &self,
+        accepted: &[(Chunk, Count)],
+        columns: &mut [Column],
+        workers: usize,
+    ) -> Result<(), Error> {
+        let mut rest: Vec<Slot<'_>> = columns
+            .iter_mut()
+            .map(|column| match column {
+                Column::Numeric(values) => Slot::Numeric(values),
+                Column::Text { codes, .. } => Slot::Text(codes),
+            })
+            .collect();
+        let jobs: Vec<(Chunk, usize, Vec<Slot<'_>>)> = accepted
+            .iter()
+            .map(|(chunk, count)| {
+                let slots = rest.iter_mut().map(|slot| slot.split_off(count.rows)).collect();
+                (*chunk, count.rows, slots)
+            })
+            .collect();
+        drop(rest);
+
+        let mut local: Vec<Vec<Vec<String>>> =
+            threads::map(jobs, workers, |(chunk, rows, slots)| self.fill(chunk, rows, slots))?
+                .into_iter()
+                .collect::<Result<_, _>>()?;
+
+        for (index, column) in columns.iter_mut().enumerate() {
+            let Column::Text { codes, dict, .. } = column else { continue };
+            let mut rest: &mut [u32] = codes;
+            let mut known: HashMap<String, u32> = HashMap::new();
+            for ((_, count), dicts) in accepted.iter().zip(&mut local) {
+                let part = take(&mut rest, count.rows);
+                let texts = std::mem::take(&mut dicts[index]);
+                if dict.is_empty() {
+                    // Primeiro trecho com texto: os códigos dele já são os finais.
+                    if accepted.len() > 1 {
+                        known.extend(texts.iter().cloned().zip(0..));
+                    }
+                    *dict = texts;
+                    continue;
+                }
+                let codes_of: Vec<u32> = texts
+                    .into_iter()
+                    .map(|text| {
+                        *known.entry(text).or_insert_with_key(|text| {
+                            dict.push(text.clone());
+                            (dict.len() - 1) as u32
+                        })
+                    })
+                    .collect();
+                for code in part.iter_mut().filter(|code| **code != MISSING) {
+                    *code = codes_of[*code as usize];
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Devolve o dicionário local de cada coluna.
+    fn fill(&self, chunk: Chunk, rows: usize, mut slots: Vec<Slot<'_>>) -> Result<Vec<Vec<String>>, Error> {
+        let changed = || Error::Io("the file changed while being read".into());
+        let mut dicts: Vec<Vec<String>> = vec![Vec::new(); slots.len()];
+        let mut seen: Vec<HashMap<String, u32>> = vec![HashMap::new(); slots.len()];
+        let mut row = 0;
+        let mut width = self.width;
+        let visit = |fields: &Fields<'_>, _: u64, is_header: bool| -> Result<ControlFlow<()>, Error> {
+            if is_header {
+                return Ok(ControlFlow::Continue(()));
+            }
+            if row == rows || self.selected.iter().any(|&i| i >= fields.len()) {
+                return Err(changed());
+            }
+            let columns = self.selected.iter().zip(&mut slots).zip(&mut dicts).zip(&mut seen);
+            for (((&index, slot), dict), codes_by_text) in columns {
+                let field = fields.get(index);
+                match slot {
+                    Slot::Numeric(values) => {
+                        values[row] = if field.is_empty() {
+                            f64::NAN
+                        } else {
+                            number(field, self.opts.decimal).ok_or_else(changed)?
+                        }
+                    }
+                    Slot::Text(codes) => {
+                        codes[row] = if field.is_empty() {
+                            MISSING
+                        } else if let Some(code) = codes_by_text.get(field) {
+                            *code
+                        } else {
+                            let code = dict.len() as u32;
+                            dict.push(field.to_string());
+                            codes_by_text.insert(field.to_string(), code);
+                            code
+                        }
+                    }
+                }
+            }
+            row += 1;
+            Ok(ControlFlow::Continue(()))
+        };
+        let scanned = scan(self.file, self.len, self.opts, chunk.start, chunk.stop, &mut width, visit)
+            .map_err(|_| changed())?;
+        if !scanned.proven || row != rows {
+            return Err(changed());
+        }
+        Ok(dicts)
+    }
+}
+
+/// A fatia de uma coluna que um trecho preenche.
+enum Slot<'a> {
+    Numeric(&'a mut [f64]),
+    Text(&'a mut [u32]),
+}
+
+impl<'a> Slot<'a> {
+    /// Separa as primeiras `rows` posições.
+    fn split_off(&mut self, rows: usize) -> Slot<'a> {
+        match self {
+            Slot::Numeric(rest) => Slot::Numeric(take(rest, rows)),
+            Slot::Text(rest) => Slot::Text(take(rest, rows)),
+        }
+    }
+}
+
+fn take<'a, T>(rest: &mut &'a mut [T], count: usize) -> &'a mut [T] {
+    let (head, tail) = std::mem::take(rest).split_at_mut(count);
+    *rest = tail;
+    head
 }
 
 fn io_error(error: impl fmt::Display) -> Error {
     Error::Io(error.to_string())
-}
-
-/// Linha (a partir de 1) do registro que começa em cada deslocamento, em ordem qualquer.
-/// O deslocamento do `csv` vem antes das quebras de linha pendentes, por isso elas são puladas.
-fn lines_at(mut file: &File, offsets: &[u64]) -> Result<Vec<u64>, Error> {
-    let mut order: Vec<usize> = (0..offsets.len()).collect();
-    order.sort_by_key(|&i| offsets[i]);
-    let mut lines = vec![0; offsets.len()];
-    file.seek(SeekFrom::Start(0)).map_err(io_error)?;
-    let mut reader = BufReader::new(file);
-    let (mut position, mut line) = (0u64, 1u64);
-    for i in order {
-        loop {
-            let buffer = reader.fill_buf().map_err(io_error)?;
-            let Some(&byte) = buffer.first() else { break };
-            if position >= offsets[i] && byte != b'\n' && byte != b'\r' {
-                break;
-            }
-            line += u64::from(byte == b'\n');
-            position += 1;
-            reader.consume(1);
-        }
-        lines[i] = line;
-    }
-    Ok(lines)
-}
-
-fn parse_error(file: &File, offset: u64, message: String) -> Error {
-    match lines_at(file, &[offset]) {
-        Ok(lines) => Error::Parse { line: lines[0], message },
-        Err(error) => error,
-    }
-}
-
-/// Interrompe a leitura quando um registro passa de `MAX_RECORD`.
-struct Limited<'a, R> {
-    inner: R,
-    budget: &'a Cell<usize>,
-}
-
-impl<R: Read> Read for Limited<'_, R> {
-    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
-        if self.budget.get() == 0 {
-            return Err(io::Error::other("record too large"));
-        }
-        let size = buffer.len().min(self.budget.get());
-        let read = self.inner.read(&mut buffer[..size])?;
-        self.budget.set(self.budget.get() - read);
-        Ok(read)
-    }
-}
-
-/// Percorre os registros já validados como UTF-8: (campos, deslocamento, é cabeçalho).
-fn scan(
-    mut file: &File,
-    opts: &Options,
-    mut visit: impl FnMut(&Fields<'_>, u64, bool) -> Result<(), Error>,
-) -> Result<(), Error> {
-    file.seek(SeekFrom::Start(0)).map_err(io_error)?;
-    // Uma linha sentinela depois do arquivo: se ela não voltar sozinha, há aspas abertas.
-    let mark = if opts.delimiter == 0x1f { 0x1e } else { 0x1f };
-    let sentinel = [mark; 4];
-    let mut tail = vec![b'\n'];
-    tail.extend_from_slice(&sentinel);
-    tail.push(b'\n');
-
-    let budget = Cell::new(MAX_RECORD);
-    let source = Limited { inner: file.chain(tail.as_slice()), budget: &budget };
-    let mut reader = ReaderBuilder::new()
-        .delimiter(opts.delimiter)
-        .quoting(opts.quoting)
-        .has_headers(false)
-        .flexible(true)
-        .from_reader(source);
-    let mut record = ByteRecord::new();
-    let mut width = None;
-    let mut decoded: Vec<String> = Vec::new();
-    loop {
-        let offset = reader.position().byte();
-        budget.set(MAX_RECORD);
-        let read = reader.read_byte_record(&mut record);
-        if budget.get() == 0 {
-            return Err(parse_error(
-                file,
-                offset,
-                "record larger than 16 MiB (unclosed quote?)".into(),
-            ));
-        }
-        if !read.map_err(io_error)? {
-            // A sentinela foi engolida por um campo entre aspas.
-            return Err(Error::Io("unclosed quote".into()));
-        }
-        if record.len() == 1 && record.get(0) == Some(&sentinel[..]) {
-            return Ok(());
-        }
-        if record.iter().any(|field| field.windows(sentinel.len()).any(|w| w == sentinel)) {
-            return Err(parse_error(file, offset, "unclosed quote".into()));
-        }
-        let expected = *width.get_or_insert(record.len());
-        if record.len() != expected {
-            let message = format!("{} fields, expected {expected}", record.len());
-            return Err(parse_error(file, offset, message));
-        }
-        let is_first = offset == 0;
-        let is_header = is_first && opts.header;
-        match opts.encoding {
-            Encoding::Utf8 => {
-                // Valida o registro no lugar e devolve o buffer: nenhuma alocação por linha.
-                let text = match StringRecord::from_byte_record(record) {
-                    Ok(text) => text,
-                    Err(_) => {
-                        let message = "the file is not valid UTF-8 (try the encoding option)";
-                        return Err(parse_error(file, offset, message.into()));
-                    }
-                };
-                visit(&Fields { values: Values::Utf8(&text), is_first }, offset, is_header)?;
-                record = text.into_byte_record();
-            }
-            Encoding::Windows1252 => {
-                decoded.resize_with(record.len(), String::new);
-                for (buffer, bytes) in decoded.iter_mut().zip(&record) {
-                    buffer.clear();
-                    buffer.push_str(&encoding_rs::WINDOWS_1252.decode_without_bom_handling(bytes).0);
-                }
-                visit(&Fields { values: Values::Decoded(&decoded), is_first }, offset, is_header)?;
-            }
-        }
-    }
-}
-
-enum Values<'a> {
-    Utf8(&'a StringRecord),
-    Decoded(&'a [String]),
-}
-
-/// Os campos de um registro, já como texto.
-struct Fields<'a> {
-    values: Values<'a>,
-    is_first: bool,
-}
-
-impl Fields<'_> {
-    fn len(&self) -> usize {
-        match self.values {
-            Values::Utf8(record) => record.len(),
-            Values::Decoded(fields) => fields.len(),
-        }
-    }
-
-    /// O BOM sai só do primeiro campo do primeiro registro.
-    fn get(&self, index: usize) -> &str {
-        let field = match self.values {
-            Values::Utf8(record) => &record[index],
-            Values::Decoded(fields) => &fields[index],
-        };
-        if self.is_first && index == 0 {
-            field.strip_prefix('\u{feff}').unwrap_or(field)
-        } else {
-            field
-        }
-    }
 }
 
 /// Número finito no formato de `decimal`. Zero à esquerda indica código, não número.

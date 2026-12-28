@@ -1,0 +1,132 @@
+//! Threads que nascem e morrem dentro de uma chamada.
+
+use super::Error;
+use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::sync::Mutex;
+use std::thread;
+
+pub(super) fn available() -> usize {
+    thread::available_parallelism().map_or(1, |n| n.get())
+}
+
+/// Threads de uma carga, dado o pedido do código e o teto do servidor.
+/// Zero significa "todas" no pedido e "sem teto" no teto.
+pub fn allowed_threads(requested: usize, ceiling: usize) -> usize {
+    match (requested, ceiling) {
+        (_, 0) => requested,
+        (0, _) => ceiling,
+        _ => requested.min(ceiling),
+    }
+}
+
+/// Aplica `work` a cada item em até `threads` threads; os resultados saem na ordem dos itens.
+/// A thread principal também trabalha, e sozinha se não for possível criar outras.
+pub(super) fn map<T: Send, R: Send>(
+    items: Vec<T>,
+    threads: usize,
+    work: impl Fn(T) -> R + Sync,
+) -> Result<Vec<R>, Error> {
+    let count = items.len();
+    let queue = Mutex::new(items.into_iter().enumerate());
+    let results: Mutex<Vec<Option<R>>> = Mutex::new((0..count).map(|_| None).collect());
+    // Nenhum cadeado fica preso enquanto `work` roda.
+    let run = || loop {
+        let next = queue.lock().unwrap_or_else(|e| e.into_inner()).next();
+        let Some((index, item)) = next else { break };
+        let result = work(item);
+        results.lock().unwrap_or_else(|e| e.into_inner())[index] = Some(result);
+    };
+
+    let panicked = thread::scope(|scope| {
+        let workers: Vec<_> = {
+            // As threads herdam a máscara: os sinais do PHP ficam com a principal.
+            let _blocked = signals::Blocked::new();
+            (1..threads.min(count))
+                .filter_map(|_| thread::Builder::new().spawn_scoped(scope, run).ok())
+                .collect()
+        };
+        let mut panicked = catch_unwind(AssertUnwindSafe(run)).is_err();
+        for worker in workers {
+            panicked |= worker.join().is_err();
+        }
+        panicked
+    });
+
+    let results = results.into_inner().unwrap_or_else(|e| e.into_inner());
+    let results: Vec<R> = results.into_iter().flatten().collect();
+    if panicked || results.len() != count {
+        return Err(Error::Internal("a worker thread failed".into()));
+    }
+    Ok(results)
+}
+
+#[cfg(unix)]
+mod signals {
+    /// Bloqueia os sinais assíncronos enquanto existir.
+    pub struct Blocked(libc::sigset_t);
+
+    impl Blocked {
+        pub fn new() -> Blocked {
+            // SAFETY: os conjuntos são inicializados pela libc antes de serem lidos.
+            unsafe {
+                let mut all: libc::sigset_t = std::mem::zeroed();
+                let mut old: libc::sigset_t = std::mem::zeroed();
+                libc::sigfillset(&mut all);
+                // Falhas de execução continuam chegando à própria thread.
+                for signal in [libc::SIGSEGV, libc::SIGBUS, libc::SIGFPE, libc::SIGILL] {
+                    libc::sigdelset(&mut all, signal);
+                }
+                libc::pthread_sigmask(libc::SIG_BLOCK, &all, &mut old);
+                Blocked(old)
+            }
+        }
+    }
+
+    impl Drop for Blocked {
+        fn drop(&mut self) {
+            // SAFETY: restaura a máscara que `new` recebeu da libc.
+            unsafe {
+                libc::pthread_sigmask(libc::SIG_SETMASK, &self.0, std::ptr::null_mut());
+            }
+        }
+    }
+}
+
+#[cfg(not(unix))]
+mod signals {
+    pub struct Blocked;
+
+    impl Blocked {
+        pub fn new() -> Blocked {
+            Blocked
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn map_keeps_order() {
+        let doubled = map((0..100).collect(), 6, |i: u32| i * 2).unwrap();
+        assert_eq!(doubled, (0..100).map(|i| i * 2).collect::<Vec<u32>>());
+    }
+
+    #[test]
+    fn map_turns_panic_into_error() {
+        let result = map(vec![1, 2, 3, 4], 2, |i| {
+            assert!(i != 3, "boom");
+            i
+        });
+        assert!(matches!(result, Err(Error::Internal(_))));
+    }
+
+    #[test]
+    fn ceiling_rules() {
+        let cases = [((0, 0), 0), ((0, 2), 2), ((8, 2), 2), ((1, 0), 1), ((4, 0), 4)];
+        for ((requested, ceiling), expected) in cases {
+            assert_eq!(allowed_threads(requested, ceiling), expected, "{requested} {ceiling}");
+        }
+    }
+}
