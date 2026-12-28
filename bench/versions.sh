@@ -11,6 +11,7 @@ export MSYS_NO_PATHCONV=1
 root=$(pwd -W 2>/dev/null || pwd)
 out=bench/data/versions
 rm -rf "$out"
+git worktree prune   # sobra de uma execução interrompida
 mkdir -p "$out"
 
 images=""
