@@ -1,10 +1,13 @@
 # Changelog
 
-## 0.5.0 - unreleased
+## 0.5.0 - 2026-12-28
 
 - Loading a CSV is faster: about 30% less time than 0.4.0 on 10 million rows, with the same results and memory use.
 - `fromCsv` option `threads` loads a file on several cores, with the same result (about 3.5x faster on 6 cores for 10 million rows). The default stays at one; `datastat.threads` in `php.ini` caps it.
 - The same `threads` is used by `ols`, `olsSplit` and `polychoricMatrix`, with identical results.
+- `olsSplit` no longer copies whole columns or scans the whole file for each group: faster and lighter, most of all with many rows or many groups.
+- A regression on a constant response now reports `r2` and `adjR2` as null; rounding could make them 1.
+- Windows-1252 files load without an allocation for each accented field.
 
 ## 0.4.0 - 2026-12-27
 
