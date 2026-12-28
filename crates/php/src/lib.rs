@@ -3,13 +3,13 @@
 mod econometrics;
 mod survey;
 
-use datastat_core::{Dataset as Data, Encoding, Error, Matrix, Options};
+use datastat_core::{allowed_threads, Dataset as Data, Encoding, Error, Matrix, Options};
 use ext_php_rs::boxed::ZBox;
 use ext_php_rs::exception::PhpException;
-use ext_php_rs::flags::ClassFlags;
+use ext_php_rs::flags::{ClassFlags, IniEntryPermission};
 use ext_php_rs::prelude::*;
 use ext_php_rs::types::{ArrayKey, ZendHashTable, Zval};
-use ext_php_rs::zend::{ce, ExecutorGlobals};
+use ext_php_rs::zend::{ce, ExecutorGlobals, IniEntryDef, IniEntryDefs};
 use econometrics::Econometrics;
 use std::sync::Arc;
 use survey::Survey;
@@ -50,7 +50,8 @@ impl Dataset {
         if path.contains("://") {
             return Err(fail("only file paths are accepted"));
         }
-        let (options, max_groups) = parse_options(options)?;
+        let (mut options, max_groups) = parse_options(options)?;
+        options.threads = allowed_threads(options.threads, thread_ceiling());
         let data = Data::from_path(path.as_ref(), &options).map_err(core_error)?;
         Ok(Dataset { data: Arc::new(data), max_groups })
     }
@@ -208,6 +209,13 @@ fn parse_options(table: Option<&ZendHashTable>) -> PhpResult<(Options, usize)> {
             "maxGroups" => max_groups = positive()?,
             "encoding" => options.encoding = parse_encoding(value.str())?,
             "columns" => options.columns = Some(parse_columns(value.array())?),
+            "threads" => {
+                options.threads = value
+                    .long()
+                    .filter(|n| *n >= 0)
+                    .map(|n| n as usize)
+                    .ok_or_else(|| fail("option threads: expected a non-negative integer"))?
+            }
             _ => return Err(fail(format!("unknown option: {name}"))),
         }
     }
@@ -235,7 +243,30 @@ fn parse_columns(value: Option<&ZendHashTable>) -> PhpResult<Vec<String>> {
     list.iter().map(|(_, item)| column_name(item).ok_or_else(invalid)).collect()
 }
 
+/// Só o administrador define: o código PHP não consegue aumentar o teto.
+static INI: IniEntryDefs<2> = IniEntryDefs::new([
+    IniEntryDef::new(c"datastat.threads", c"0", IniEntryPermission::System),
+    IniEntryDef::end(),
+]);
+
+/// Teto de threads por carga definido no `php.ini`; 0 = sem teto.
+fn thread_ceiling() -> usize {
+    ExecutorGlobals::get()
+        .ini_values()
+        .get("datastat.threads")
+        .cloned()
+        .flatten()
+        .and_then(|value| value.trim().parse().ok())
+        .unwrap_or(0)
+}
+
+pub extern "C" fn startup(_ty: i32, module_number: i32) -> i32 {
+    IniEntryDef::register(INI.as_slice(), module_number);
+    0
+}
+
 #[php_module]
+#[php(startup = "startup")]
 pub fn get_module(module: ModuleBuilder) -> ModuleBuilder {
     module.class::<DataStatException>().class::<Dataset>().class::<Survey>().class::<Econometrics>()
 }

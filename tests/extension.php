@@ -190,5 +190,37 @@ $out = shell_exec(sprintf(
 ));
 check($out === 'recusou', "open_basedir: $out");
 
+// Várias threads: mesmo resultado, opção validada e teto que o código não aumenta.
+$big = "cidade,idade,quantidade\n";
+for ($i = 0; $i < 400_000; $i++) {
+    $big .= 'c' . ($i % 50) . ',' . ($i % 80) . ',' . ($i % 1000) . ".5\n";
+}
+$big = csv($big);
+check(filesize($big) > 4 * 1024 * 1024, 'arquivo grande o bastante para dividir');
+$read = static function (array $options) use ($big): array {
+    $ds = Dataset::fromCsv($big, $options);
+
+    return [$ds->rowCount(), $ds->describe('quantidade'), $ds->groupBy('cidade', 'quantidade'), $ds->correlation('idade', 'quantidade')];
+};
+$one = $read([]);
+foreach ([0, 1, 4] as $threads) {
+    check($read(['threads' => $threads]) === $one, "threads=$threads dá o mesmo que uma");
+}
+foreach ([-1, '2', 1.5] as $wrong) {
+    throws(static fn () => Dataset::fromCsv($basic, ['threads' => $wrong]), 'threads ' . var_export($wrong, true), 'option threads');
+}
+check(ini_get('datastat.threads') === '0', 'datastat.threads padrão');
+check(ini_set('datastat.threads', '8') === false, 'datastat.threads não muda em execução');
+$code = 'echo ini_get(\'datastat.threads\'), \' \', DataStat\Dataset::fromCsv($argv[1], [\'threads\' => 0])->rowCount();';
+$extension = getenv('DATASTAT_EXTENSION');
+$out = shell_exec(sprintf(
+    '%s %s -d datastat.threads=1 -r %s -- %s',
+    escapeshellarg(PHP_BINARY),
+    $extension ? '-d ' . escapeshellarg("extension=$extension") : '',
+    escapeshellarg($code),
+    escapeshellarg($basic)
+));
+check($out === '1 5', "teto no php.ini: $out");
+
 echo $failures === 0 ? "OK\n" : "$failures falha(s)\n";
 exit($failures === 0 ? 0 : 1);

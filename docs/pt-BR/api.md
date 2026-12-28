@@ -22,6 +22,7 @@ df = pd.read_csv('/data/vendas.csv', sep=';', decimal=',')
 | `quoting` | `true` | `quoting=csv.QUOTE_NONE` quando `false` |
 | `maxRows` | `5_000_000` | não há. `nrows=` corta; `maxRows` lança erro |
 | `maxGroups` | `100_000` | não há. Também limita as células das matrizes (316 colunas no padrão) |
+| `threads` | `1` | não há. Threads usadas para carregar o arquivo; `0` é todas as permitidas |
 
 Sem cabeçalho, as colunas se chamam `"0"`, `"1"`, ... e `columns` aceita essas posições: `['columns' => [4, 5]]`. As colunas carregadas mantêm a ordem do arquivo.
 
@@ -133,5 +134,9 @@ Todo problema lança `DataStat\Exception` (mensagens em inglês, com o número d
 - A memória alocada pelo Rust **não** conta no `memory_limit` do PHP. Use `columns`, `maxRows` e um limite no contêiner.
 - `maxRows` limita linhas, não bytes. Aspas não fechadas e registros maiores que 16 MiB geram erro.
 - Aumentar muito `maxGroups` pode derrubar o processo PHP na montagem do array.
+- `threads` vale `1` se o código não pedir mais: nenhuma requisição web fica paralela sozinha. O administrador pode limitar com `datastat.threads` no `php.ini` (`0`, o padrão, é sem teto); o código PHP não consegue aumentar. O resultado é o mesmo com qualquer número de threads.
+- Só arquivos de 4 MB ou mais são divididos. A carga em paralelo usa memória extra enquanto une as colunas de texto.
+- No Linux, `max_execution_time` conta o tempo de CPU de todas as threads: com N threads ele pode estourar até N vezes mais cedo no relógio.
+- Com PHP-FPM, todo worker que carrega com `threads` maior que 1 disputa os mesmos núcleos. Em um servidor movimentado, mantenha o padrão ou defina o teto.
 - Com `open_basedir` ativo, a leitura é recusada.
 - Nunca passe para `fromCsv` um caminho vindo do usuário.
