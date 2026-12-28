@@ -37,6 +37,7 @@ for rows in $ROWS; do
             i=$((i + 1))
             for sha in $images; do
                 docker run --rm -v "$root:/app:ro" -v datastat_versions:/data:ro -w /app "datastat-version:$sha" sh -c "
+                    set -e
                     apk add --no-cache -q time >/dev/null
                     /usr/bin/time -o /tmp/time -f '%e %M' php -d memory_limit=-1 -d opcache.enable_cli=1 \
                         -d opcache.jit=tracing -d opcache.jit_buffer_size=128M bench/$script.php /data/$rows.csv >/tmp/out
