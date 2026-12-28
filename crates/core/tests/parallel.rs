@@ -230,7 +230,7 @@ fn random_files() {
 fn blank_lines_longer_than_a_record_limit() {
     // Uma thread recusa o registro depois de 18 MiB de linhas vazias; várias também têm de recusar.
     let mut csv = rows(2, "\n");
-    csv += &"\n".repeat(17 * 1024 * 1024);
+    csv += &"\n".repeat(18 * 1024 * 1024);
     csv += "2,n2,2.5\n";
     let expected = snapshot(load(csv.as_str(), Options::default()));
     assert!(expected.is_err());
