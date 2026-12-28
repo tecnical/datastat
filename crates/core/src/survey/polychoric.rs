@@ -2,6 +2,7 @@
 
 use crate::load::{Dataset, Error};
 use crate::stats::Matrix;
+use crate::threads;
 use nalgebra::{DMatrix, DVector};
 use statrs::distribution::{ContinuousCDF, Normal};
 use std::f64::consts::PI;
@@ -30,23 +31,28 @@ impl Dataset {
             .all(|item| item.top == categories)
             .then(|| items.iter().map(|item| thresholds(&frequencies(item, categories))).collect());
 
-        let mut matrix = vec![vec![None; columns.len()]; columns.len()];
-        for i in 0..items.len() {
-            matrix[i][i] = Some(1.0);
-            for j in 0..i {
-                let mut table = vec![vec![0.0; categories]; categories];
-                for (a, b) in items[i].codes.iter().zip(&items[j].codes) {
-                    if let (Some(a), Some(b)) = (a, b) {
-                        table[*a][*b] += 1.0;
-                    }
+        // Cada par é independente dos outros: um item por par.
+        let pairs: Vec<(usize, usize)> =
+            (0..items.len()).flat_map(|i| (0..i).map(move |j| (i, j))).collect();
+        let estimates = threads::map(pairs.clone(), self.threads(), |(i, j)| {
+            let mut table = vec![vec![0.0; categories]; categories];
+            for (a, b) in items[i].codes.iter().zip(&items[j].codes) {
+                if let (Some(a), Some(b)) = (a, b) {
+                    table[*a][*b] += 1.0;
                 }
-                let rho = match &shared {
-                    Some(tau) => estimate_shared(table, &tau[i], &tau[j]),
-                    None => estimate_pair(table),
-                };
-                matrix[i][j] = rho;
-                matrix[j][i] = rho;
             }
+            match &shared {
+                Some(tau) => estimate_shared(table, &tau[i], &tau[j]),
+                None => estimate_pair(table),
+            }
+        })?;
+        let mut matrix = vec![vec![None; columns.len()]; columns.len()];
+        for (i, row) in matrix.iter_mut().enumerate() {
+            row[i] = Some(1.0);
+        }
+        for ((i, j), rho) in pairs.into_iter().zip(estimates) {
+            matrix[i][j] = rho;
+            matrix[j][i] = rho;
         }
         if smooth {
             smoothed(&mut matrix);
