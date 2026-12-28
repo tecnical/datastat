@@ -126,3 +126,41 @@ fn tiny_data_with_all_threads() {
     let csv = "y,x,cat\n1,1,a\n2,2,a\n4,3,b\n5,5,b\n";
     same(csv, |d| d.ols(&panel_model(&["cat"], None)));
 }
+
+/// 300 grupos de tamanhos variados e mais 20 de uma linha só, que não podem ser estimados.
+fn groups() -> String {
+    let mut csv = String::from("s,y,x,cat,h\n");
+    for i in 0..3000usize {
+        let group = (i * i + i / 7) % 300;
+        let x = ((i * 37) % 101) as f64 / 10.0;
+        let y = 0.5 * x + (i % 3) as f64 + ((i * 13) % 17) as f64 / 7.0;
+        let x = if i % 97 == 0 { String::new() } else { x.to_string() };
+        let h = if i % 89 == 0 { format!("u{i}") } else { format!("h{}", i % 3) };
+        csv += &format!("{group},{y},{x},c{},{h}\n", i % 4);
+    }
+    for k in 0..20 {
+        csv += &format!("{},1,2,c0,h0\n", 1000 + k);
+    }
+    csv
+}
+
+#[test]
+fn ols_split_is_the_same_with_threads() {
+    let csv = groups();
+    let model = panel_model(&["h"], None);
+    let split = read(&csv, 1).ols_split("s", &model, 1000).unwrap();
+    assert!(split.iter().any(|(_, fit)| fit.is_ok()));
+    assert!(split.iter().any(|(_, fit)| fit.is_err()));
+    same(&csv, |d| d.ols_split("s", &model, 1000));
+}
+
+#[test]
+fn ols_split_uses_workers() {
+    uses_workers(&groups(), |d| d.ols_split("s", &panel_model(&["h"], None), 1000));
+}
+
+#[test]
+fn one_group_is_the_same_with_threads() {
+    let csv = "s,y,x,cat\nk,1,1,a\nk,2,2,a\nk,4,3,b\nk,5,5,b\nk,7,6,a\n";
+    same(csv, |d| d.ols_split("s", &panel_model(&["cat"], None), 10));
+}

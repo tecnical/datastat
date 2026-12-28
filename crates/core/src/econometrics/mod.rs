@@ -321,6 +321,11 @@ fn fit(
     })
 }
 
+/// Teto de colunas da matriz de um grupo, contando a resposta e o intercepto.
+fn width(_data: &Dataset, _model: &Model, _rows: &[usize]) -> Result<usize, Error> {
+    Ok(0)
+}
+
 /// Quantas colunas ainda cabem na matriz, dadas as linhas e as já usadas.
 fn room(rows: usize, used: usize) -> usize {
     MAX_COEFFICIENTS.min(MAX_VALUES / rows.max(1)).saturating_sub(used)
@@ -340,6 +345,21 @@ fn coefficient(name: String, estimate: f64, variance: f64, student: &StudentsT) 
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn width_counts_categories() {
+        let path = std::env::temp_dir().join(format!("datastat-width-{}.csv", std::process::id()));
+        std::fs::write(&path, "y,x,c\n1,1,a\n2,2,b\n3,3,c\n4,4,d\n").unwrap();
+        let data = super::Dataset::from_path(&path, &Default::default()).unwrap();
+        std::fs::remove_file(&path).unwrap();
+        let model = super::Model {
+            response: "y".into(),
+            terms: vec!["x".into(), "c".into()],
+            ..Default::default()
+        };
+        // Resposta, intercepto, x e três dos quatro níveis de c.
+        assert_eq!(super::width(&data, &model, &[0, 1, 2, 3]).unwrap(), 6);
+    }
+
     #[test]
     fn room_shrinks_with_the_number_of_rows() {
         assert_eq!(super::room(1_000, 0), 1000);
