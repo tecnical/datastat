@@ -143,6 +143,14 @@ mod tests {
     }
 
     #[test]
+    fn no_cut_after_a_long_run_of_blank_lines() {
+        let mut content = b"a\n".to_vec();
+        content.extend(std::iter::repeat_n(b'\n', 100_000));
+        content.extend_from_slice(b"b\n");
+        assert!(cuts_of("blank", &content, 4).is_empty());
+    }
+
+    #[test]
     fn no_cut_before_bom_or_with_only_cr() {
         assert!(cuts_of("bom", b"a\n\xef\xbb\xbfb\n", 2).is_empty());
         assert!(cuts_of("cr", b"a\rb\rc\rd\r", 4).is_empty());

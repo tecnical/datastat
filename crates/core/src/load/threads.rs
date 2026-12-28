@@ -124,9 +124,15 @@ mod tests {
 
     #[test]
     fn ceiling_rules() {
-        let cases = [((0, 0), 0), ((0, 2), 2), ((8, 2), 2), ((1, 0), 1), ((4, 0), 4)];
+        let cases = [((0, 0), 0), ((8, 2), 2), ((1, 0), 1), ((4, 0), 4)];
         for ((requested, ceiling), expected) in cases {
             assert_eq!(allowed_threads(requested, ceiling), expected, "{requested} {ceiling}");
         }
+    }
+
+    #[test]
+    fn ceiling_never_raises_all() {
+        assert_eq!(allowed_threads(0, 1), 1);
+        assert_eq!(allowed_threads(0, available() + 8), available());
     }
 }
