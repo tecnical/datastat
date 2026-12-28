@@ -45,8 +45,9 @@ done
 docker volume rm datastat_analyses >/dev/null
 docker image rm datastat-analyses:musl datastat-analyses:glibc datastat-analyses:glibc-ext >/dev/null
 
-# Mesmo resultado com qualquer número de threads; depois, a mediana.
-awk '{ k = $1 " " $4; if (k in seen && seen[k] != $6) { print "saída diferente: " k; bad = 1 } seen[k] = $6 }
+# Mesmo resultado com qualquer número de threads; depois, a mediana. musl e glibc são comparados
+# em separado: as bibliotecas matemáticas diferem nas últimas casas.
+awk '{ k = $1 " " $2 " " $4; if (k in seen && seen[k] != $6) { print "saída diferente: " k; bad = 1 } seen[k] = $6 }
      END { exit bad }' "$out/runs.log"
 echo "linhas libc threads analise mediana_s"
 sort -k1,1n -k4,4 -k2,2 -k3,3n -k5,5n "$out/runs.log" | awk '
