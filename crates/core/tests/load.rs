@@ -1,6 +1,6 @@
 mod common;
 use common::*;
-use datastat_core::{Encoding, Error, Options};
+use datastat_core::{Column, Encoding, Error, Options};
 
 fn comma() -> Options {
     Options { delimiter: b';', decimal: b',', ..Options::default() }
@@ -185,4 +185,104 @@ fn integer_with_plus_sign_stays_text() {
     let ds = load("tel,v\n+5511999999999,+1.5\n", Options::default()).unwrap();
     assert_eq!(dict(&ds, "tel"), vec!["+5511999999999"]);
     assert_eq!(numbers(&ds, "v"), vec![1.5]);
+}
+
+// Comportamento da leitura fixado antes de otimizar.
+
+fn first_text_line(ds: &datastat_core::Dataset, name: &str) -> u64 {
+    match ds.column(name).unwrap() {
+        Column::Text { first_text_line, .. } => *first_text_line,
+        other => panic!("{name} não é texto: {other:?}"),
+    }
+}
+
+#[test]
+fn keeps_bom_rules() {
+    let opts = Options { header: false, ..Options::default() };
+    let ds = load("\u{feff}1\n2\n", opts).unwrap();
+    assert_eq!(numbers(&ds, "0"), vec![1.0, 2.0]);
+    let ds = load("a\nx\n\u{feff}y\n", Options::default()).unwrap();
+    assert_eq!(dict(&ds, "a"), vec!["x", "\u{feff}y"]);
+    let ds = load("\u{feff}a,\u{feff}b\n1,2\n", Options::default()).unwrap();
+    assert_eq!(ds.columns(), ["a", "\u{feff}b"]);
+}
+
+#[test]
+fn utf8_error_line() {
+    let only_a = Options { columns: Some(vec!["a".into()]), ..Options::default() };
+    // Último campo, coluna não carregada e um caractere partido entre dois campos.
+    for (content, opts, expected) in [
+        (&b"a,b\n1,2\n3,\xff\n"[..], Options::default(), 3),
+        (b"a,b\n1,\xff\n", only_a, 2),
+        (b"a,b\n\xc3,\xa3\n", Options::default(), 2),
+    ] {
+        match load(content, opts).unwrap_err() {
+            Error::Parse { line, message } => {
+                assert_eq!(line, expected);
+                assert!(message.contains("UTF-8"), "{message}");
+            }
+            other => panic!("{other:?}"),
+        }
+    }
+}
+
+#[test]
+fn windows_1252_names_and_levels() {
+    let opts = Options { encoding: Encoding::Windows1252, ..Options::default() };
+    let ds = load(b"cidade,pre\xe7o\nS\xe3o,1\nJo\xe3o,2\nS\xe3o,3\n", opts).unwrap();
+    assert_eq!(ds.columns(), ["cidade", "preço"]);
+    assert_eq!(dict(&ds, "cidade"), vec!["São", "João"]);
+    match ds.column("cidade").unwrap() {
+        Column::Text { codes, .. } => assert_eq!(codes, &[0, 1, 0]),
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn number_or_text_table() {
+    fn check(decimal: u8, numbers_expected: &[(&str, f64)], texts: &[&str]) {
+        let opts = || Options { delimiter: b';', decimal, ..Options::default() };
+        for (value, expected) in numbers_expected {
+            let ds = load(format!("v\n{value}\n"), opts()).unwrap();
+            match ds.column("v").unwrap() {
+                Column::Numeric(v) => assert_eq!(v[0].to_bits(), expected.to_bits(), "{value:?}"),
+                other => panic!("{value:?}: {other:?}"),
+            }
+        }
+        for value in texts {
+            let ds = load(format!("v\n{value}\n"), opts()).unwrap();
+            assert!(matches!(ds.column("v").unwrap(), Column::Text { .. }), "{value:?}");
+        }
+    }
+    check(
+        b'.',
+        &[
+            (" 2 ", 2.0),
+            ("0", 0.0),
+            ("-0", -0.0),
+            ("+1.5", 1.5),
+            ("0.5", 0.5),
+            (".5", 0.5),
+            ("5.", 5.0),
+            ("1e5", 100_000.0),
+            ("1E-3", 0.001),
+            ("-42", -42.0),
+            ("123456789012345", 123_456_789_012_345.0),
+        ],
+        &["+5", "007", "-007", "00.5", "1234567890123456", "inf", "nan", "Infinity", "1e999", "1,5",
+          "--1", "1 000", "-", "+"],
+    );
+    check(
+        b',',
+        &[("1,5", 1.5), ("+1,5", 1.5), ("-0,25", -0.25), ("1,5e2", 150.0), ("7", 7.0), ("1e5", 100_000.0)],
+        &["1.5", "+5", "1,2,3", "007,5", ",", "1234567890123456"],
+    );
+}
+
+#[test]
+fn first_text_line_after_quoted_newline() {
+    let ds = load("a,v\n\"x\ny\",1\nz,abc\n", Options::default()).unwrap();
+    assert_eq!((first_text_line(&ds, "a"), first_text_line(&ds, "v")), (2, 4));
+    let ds = load("v\r\n1\r\n\r\nabc\r\n", Options::default()).unwrap();
+    assert_eq!(first_text_line(&ds, "v"), 4);
 }
