@@ -6,6 +6,7 @@ mod solve;
 mod vcov;
 
 use crate::load::{Dataset, Error};
+use crate::threads;
 use design::{fail, Regressor};
 use solve::{dot, least_squares};
 use statrs::distribution::{ContinuousCDF, StudentsT};
@@ -61,7 +62,7 @@ pub type Split = Vec<(String, Result<Fit, Error>)>;
 
 impl Dataset {
     pub fn ols(&self, model: &Model) -> Result<Fit, Error> {
-        fit(self, model, vec![true; self.row_count()])
+        fit(self, model, vec![true; self.row_count()], self.threads())
     }
 
     /// A mesma regressão para cada valor de `split`, na ordem de `group_by`.
@@ -86,7 +87,7 @@ impl Dataset {
             .map(|(label, rows)| {
                 let mut used = vec![false; self.row_count()];
                 rows.iter().for_each(|&row| used[row] = true);
-                (label, fit(self, model, used))
+                (label, fit(self, model, used, 1))
             })
             .collect())
     }
@@ -153,7 +154,12 @@ fn check(data: &Dataset, model: &Model, used: &[bool]) -> Result<(), Error> {
 }
 
 /// Estima usando só as linhas marcadas em `used`.
-fn fit(data: &Dataset, model: &Model, mut used: Vec<bool>) -> Result<Fit, Error> {
+fn fit(
+    data: &Dataset,
+    model: &Model,
+    mut used: Vec<bool>,
+    threads: usize,
+) -> Result<Fit, Error> {
     check(data, model, &used)?;
     let response = design::parse(&model.response);
     let terms: Vec<design::Term> = model.terms.iter().map(|t| design::parse(t)).collect();
@@ -224,19 +230,30 @@ fn fit(data: &Dataset, model: &Model, mut used: Vec<bool>) -> Result<Fit, Error>
 
     let mean = y.iter().sum::<f64>() / n as f64;
     let tss: f64 = y.iter().map(|v| (v - mean) * (v - mean)).sum();
-    let mut within = y.clone();
-    let mut tolerance = COLLINEAR;
-    if !effects.is_empty() {
-        // Centradas antes: uma coluna de nível alto (ano²) não pode parecer colinear,
-        // nem afrouxar o limite de convergência.
-        for (column, scale) in columns.iter_mut().zip(&mut scales) {
-            let centred = centre(column);
-            *scale = dot(&centred, &centred);
-            *column = absorb::absorb(&centred, &effects)?;
+    let (within, tolerance) = if effects.is_empty() {
+        (y, COLLINEAR)
+    } else {
+        // Uma coluna por item, e a resposta por último. Centradas antes: uma coluna de nível
+        // alto (ano²) não pode parecer colinear, nem afrouxar o limite de convergência.
+        columns.push(y);
+        let mut done = threads::map(columns, threads, |column| {
+            let centred = centre(&column);
+            drop(column);
+            (dot(&centred, &centred), absorb::absorb(&centred, &effects))
+        })?;
+        let response = done.pop();
+        // Os erros são lidos na ordem das colunas: o primeiro é o mesmo com uma thread.
+        columns = Vec::with_capacity(done.len());
+        scales.clear();
+        for (scale, column) in done {
+            scales.push(scale);
+            columns.push(column?);
         }
-        within = absorb::absorb(&centre(&y), &effects)?;
-        tolerance = COLLINEAR_ABSORBED;
-    }
+        let Some((_, response)) = response else {
+            return Err(Error::Internal("the response was not absorbed".into()));
+        };
+        (response?, COLLINEAR_ABSORBED)
+    };
 
     let solution = least_squares(columns, &scales, &within, tolerance);
     // Os níveis dos efeitos fixos, menos as redundâncias, também são parâmetros.
