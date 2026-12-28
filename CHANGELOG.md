@@ -4,6 +4,7 @@
 
 - Loading a CSV is faster: about 30% less time than 0.4.0 on 10 million rows, with the same results and memory use.
 - `fromCsv` option `threads` loads a file on several cores, with the same result (about 3.5x faster on 6 cores for 10 million rows). The default stays at one; `datastat.threads` in `php.ini` caps it.
+- The same `threads` is used by `ols`, `olsSplit` and `polychoricMatrix`, with identical results.
 
 ## 0.4.0 - 2026-12-27
 

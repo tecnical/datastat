@@ -222,5 +222,28 @@ $out = shell_exec(sprintf(
 ));
 check($out === '1 5', "teto no php.ini: $out");
 
+// Análises com várias threads: o mesmo resultado, bit a bit.
+$panel = "y,x,g,f,q1,q2,q3\n";
+for ($i = 0; $i < 3000; $i++) {
+    $x = ($i * 37) % 101 / 10;
+    $y = 0.5 * $x + $i % 7 * 0.3 + $i % 23 * 0.2 + ($i * 13) % 17 / 7;
+    $panel .= "$y,$x,g" . $i % 30 . ',f' . $i % 23 . ',' . ($i % 5 + 1) . ',' . (($i + intdiv($i, 7)) % 5 + 1) . ',' . (($i * 3 + intdiv($i, 11)) % 5 + 1) . "\n";
+}
+$panel = csv($panel);
+$analyse = static function (int $threads) use ($panel): array {
+    $ds = Dataset::fromCsv($panel, ['threads' => $threads]);
+    $eco = $ds->econometrics();
+
+    return [
+        $eco->ols('y', ['x'], ['f', 'g']),
+        $eco->olsSplit('g', 'y', ['x'], ['f']),
+        $ds->survey()->polychoricMatrix(['q1', 'q2', 'q3']),
+    ];
+};
+$single = $analyse(1);
+foreach ([0, 4] as $threads) {
+    check($analyse($threads) === $single, "análises com threads=$threads");
+}
+
 echo $failures === 0 ? "OK\n" : "$failures falha(s)\n";
 exit($failures === 0 ? 0 : 1);
